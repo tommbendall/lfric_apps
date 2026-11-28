@@ -24,6 +24,7 @@ contains
                                           Lf => latent_heat_h2o_fusion
     use field_mod,                  only: field_type
     use field_collection_mod,       only: field_collection_type
+    use psykal_lite_mod,            only: invoke_shadow_flux_inc
 
     implicit none
 
@@ -80,6 +81,20 @@ contains
                  inc_X_plus_bY(accumulated_fluxes, Lcf, ls_snow),               &
                  inc_X_plus_bY(accumulated_fluxes, Lc, conv_rain),              &
                  inc_X_plus_bY(accumulated_fluxes, Lcf, conv_snow) )
+
+    ! TEMPORARY DIAGNOSTIC: mirror the accumulation in double precision
+    call invoke_shadow_flux_inc( 1.0_r_def, heat_flux_surf )
+    call invoke_shadow_flux_inc( 1.0_r_def, sw_direct_toa_rts )
+    call invoke_shadow_flux_inc( -1.0_r_def, sw_up_toa_rts )
+    call invoke_shadow_flux_inc( -1.0_r_def, lw_up_toa_rts )
+    call invoke_shadow_flux_inc( -1.0_r_def, sw_down_surf_rts )
+    call invoke_shadow_flux_inc( 1.0_r_def, sw_up_surf_rts )
+    call invoke_shadow_flux_inc( -1.0_r_def, lw_down_surf_rts )
+    call invoke_shadow_flux_inc( 1.0_r_def, lw_up_surf_rts )
+    call invoke_shadow_flux_inc( Lc, ls_rain )
+    call invoke_shadow_flux_inc( Lcf, ls_snow )
+    call invoke_shadow_flux_inc( Lc, conv_rain )
+    call invoke_shadow_flux_inc( Lcf, conv_snow )
 
     nullify(heat_flux_bl, sw_direct_toa_rts, sw_up_toa_rts, lw_up_toa_rts)
     nullify(sw_down_surf_rts, sw_up_surf_rts, lw_down_surf_rts)

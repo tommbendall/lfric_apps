@@ -35,6 +35,10 @@ module psykal_lite_mod
   implicit none
   public
 
+  ! TEMPORARY DIAGNOSTIC: double-precision shadow of the accumulated energy
+  ! fluxes, one value per dof of the accumulated_fluxes field
+  real(kind=r_double), allocatable, save :: flux_shadow(:)
+
 contains
 
 !> Non pointwise Kernels
@@ -852,5 +856,126 @@ map_adspc2_source_field(:,cell), ndf_adspc3_source_mask, &
     total = global_sum%get_sum()
 
   end subroutine invoke_sum_X_rdouble
+
+  !> @brief TEMPORARY DIAGNOSTIC: column integral and global sum computed in
+  !!        double precision, for comparison with the r_def kernel
+  !> @details Evaluates sum over columns of dA * sum over layers of
+  !!         in_field * dz * (r/radius)**2, as compute_column_integral_kernel
+  !!         does, but with all arithmetic in r_double.
+  subroutine invoke_column_integral_rdouble(total, in_field, height_w3, &
+                                            height_wth, radius, dA)
+
+    use mesh_mod,          only: mesh_type
+    use scalar_real64_mod, only: scalar_real64_type
+
+    implicit none
+
+    real(kind=r_double), intent(out) :: total
+    type(field_type),    intent(in)  :: in_field, height_w3, height_wth, dA
+    real(kind=r_def),    intent(in)  :: radius
+
+    type(field_proxy_type)       :: in_p, hw3_p, hwth_p, da_p
+    type(mesh_type),     pointer :: mesh
+    type(scalar_real64_type)     :: global_sum
+    integer(kind=i_def), pointer :: map_w3(:,:), map_wth(:,:), map_2d(:,:)
+    integer(kind=i_def)          :: cell, k, nlayers
+    real(kind=r_double)          :: col, dz, r_ratio_sq, rad
+
+    in_p   = in_field%get_proxy()
+    hw3_p  = height_w3%get_proxy()
+    hwth_p = height_wth%get_proxy()
+    da_p   = dA%get_proxy()
+    mesh   => in_field%get_mesh()
+    nlayers = in_p%vspace%get_nlayers()
+    map_w3  => in_p%vspace%get_whole_dofmap()
+    map_wth => hwth_p%vspace%get_whole_dofmap()
+    map_2d  => da_p%vspace%get_whole_dofmap()
+    rad = real(radius, r_double)
+
+    total = 0.0_r_double
+    do cell = 1, mesh%get_last_edge_cell()
+      col = 0.0_r_double
+      do k = 0, nlayers - 1
+        dz = real(hwth_p%data(map_wth(1,cell) + k + 1), r_double) - &
+             real(hwth_p%data(map_wth(1,cell) + k), r_double)
+        r_ratio_sq = ( ( rad + real(hw3_p%data(map_w3(1,cell) + k), r_double) ) &
+                       / rad )**2
+        col = col + real(in_p%data(map_w3(1,cell) + k), r_double) * dz * r_ratio_sq
+      end do
+      total = total + col * real(da_p%data(map_2d(1,cell)), r_double)
+    end do
+
+    global_sum%value = total
+    total = global_sum%get_sum()
+
+  end subroutine invoke_column_integral_rdouble
+
+  !> @brief TEMPORARY DIAGNOSTIC: reset the double-precision flux shadow
+  subroutine invoke_shadow_flux_reset()
+    implicit none
+    if (allocated(flux_shadow)) flux_shadow = 0.0_r_double
+  end subroutine invoke_shadow_flux_reset
+
+  !> @brief TEMPORARY DIAGNOSTIC: shadow += a * field, in double precision
+  !> @details Mirrors inc_X_plus_Y / inc_X_plus_bY on accumulated_fluxes
+  subroutine invoke_shadow_flux_inc(a, field)
+    implicit none
+    real(kind=r_def), intent(in) :: a
+    type(field_type), intent(in) :: field
+    type(field_proxy_type)       :: field_p
+    integer(kind=i_def)          :: df, loop_stop
+
+    field_p = field%get_proxy()
+    if (.not. allocated(flux_shadow)) then
+      allocate( flux_shadow(size(field_p%data)) )
+      flux_shadow = 0.0_r_double
+    end if
+    loop_stop = field_p%vspace%get_last_dof_owned()
+    do df = 1, loop_stop
+      flux_shadow(df) = flux_shadow(df) + &
+                        real(a, r_double) * real(field_p%data(df), r_double)
+    end do
+  end subroutine invoke_shadow_flux_inc
+
+  !> @brief TEMPORARY DIAGNOSTIC: global sums of dt * flux * dA over columns
+  !> @param[out] shadow_total  Using the double-precision shadow accumulation
+  !> @param[out] field_total   Using the r_def accumulated field, but with
+  !!                           double-precision products and sum
+  subroutine invoke_shadow_flux_total(shadow_total, field_total, accumulated, &
+                                      dt, dA)
+
+    use scalar_real64_mod, only: scalar_real64_type
+
+    implicit none
+
+    real(kind=r_double), intent(out) :: shadow_total, field_total
+    type(field_type),    intent(in)  :: accumulated, dA
+    real(kind=r_def),    intent(in)  :: dt
+
+    type(field_proxy_type)   :: acc_p, da_p
+    type(scalar_real64_type) :: global_sum
+    integer(kind=i_def)      :: df, loop_stop
+
+    acc_p = accumulated%get_proxy()
+    da_p  = dA%get_proxy()
+    loop_stop = acc_p%vspace%get_last_dof_owned()
+
+    shadow_total = 0.0_r_double
+    field_total  = 0.0_r_double
+    do df = 1, loop_stop
+      field_total = field_total + real(dt, r_double) * &
+                    real(acc_p%data(df), r_double) * real(da_p%data(df), r_double)
+      if (allocated(flux_shadow)) then
+        shadow_total = shadow_total + real(dt, r_double) * flux_shadow(df) * &
+                       real(da_p%data(df), r_double)
+      end if
+    end do
+
+    global_sum%value = shadow_total
+    shadow_total = global_sum%get_sum()
+    global_sum%value = field_total
+    field_total = global_sum%get_sum()
+
+  end subroutine invoke_shadow_flux_total
 
 end module psykal_lite_mod
