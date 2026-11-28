@@ -43,7 +43,7 @@ module jedi_lfric_linear_modeldb_driver_mod
                                            adjoint_step,             &
                                            finalise_adjoint_model
   use atl_si_timestep_alg_mod,      only : atl_si_timestep_type
-  use constants_mod,                only : r_def, l_def, str_def
+  use constants_mod,                only : r_def, r_double, l_def, str_def
   use driver_config_mod,            only : init_config
   use driver_time_mod,              only : init_time, final_time
   use extrusion_mod,                only : TWOD
@@ -143,7 +143,7 @@ contains
     ! 2. Setup some model modeldb%values and initialise infrastructure
     call modeldb%values%add_key_value( 'temperature_correction_rate', 0.0_r_def )
     call modeldb%values%add_key_value( 'total_dry_mass', 0.0_r_def )
-    call modeldb%values%add_key_value( 'total_energy_previous', 0.0_r_def )
+    call modeldb%values%add_key_value( 'total_energy_previous', 0.0_r_double )
 
     ! Initialise infrastructure
     call init_time( modeldb )

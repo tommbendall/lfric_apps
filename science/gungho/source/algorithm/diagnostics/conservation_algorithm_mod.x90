@@ -15,7 +15,8 @@ module conservation_algorithm_mod
   use compute_entropy_kernel_mod,      only: compute_entropy_kernel_type
 
   use config_mod,                      only: config_type
-  use constants_mod,                   only: r_def, i_def, i_timestep
+  use psykal_lite_mod,                 only: invoke_sum_X_rdouble
+  use constants_mod,                   only: r_def, r_double, i_def, i_timestep
   use energy_correction_config_mod,    only: integral_method_fe
   use function_space_collection_mod,   only: function_space_collection
   use field_parent_mod,                only: write_interface
@@ -88,6 +89,7 @@ contains
     type( field_type ) :: entropy_phys_dry, entropy_dyn_dry
 
     character(len=32) :: fmt_value
+    real(kind=r_double) :: sum_double
     real(kind=r_def) :: total_mass, total_aam, total_energy, &
                         total_kinetic_uv, total_kinetic_w,   &
                         total_potential, total_internal,     &
@@ -144,23 +146,34 @@ contains
                                                 geopotential,             &
                                                 surface_geopotential, chi,&
                                                 panel_id, cv, qr),        &
-                 sum_X(total_kinetic_uv, kinetic_uv),                     &
-                 sum_X(total_kinetic_w, kinetic_w),                       &
-                 sum_X(total_potential, potential),                       &
-                 sum_X(total_internal, internal),                         &
-                 sum_X(total_moist_int, moist_int),                       &
     ! Compute (dry) Entropy (physical and dynamic)
                  compute_entropy_kernel_type(entropy_phys_dry,            &
                                              entropy_dyn_dry,             &
                                              rho, theta, chi,             &
                                              panel_id, qr),               &
-                 sum_X(total_entropy_phys_dry, entropy_phys_dry),         &
-                 sum_X(total_entropy_dyn_dry, entropy_dyn_dry),           &
     ! Compute Total Axial Angular Momentum
                  compute_total_aam_kernel_type(aam, u, rho, chi,          &
                                                panel_id, scaled_omega,    &
-                                               qr),                       &
-                 sum_X(total_aam, aam) )
+                                               qr) )
+
+    ! Sums are accumulated in double precision to avoid the low bias of a
+    ! single-precision sum
+    call invoke_sum_X_rdouble( sum_double, kinetic_uv )
+    total_kinetic_uv = real( sum_double, r_def )
+    call invoke_sum_X_rdouble( sum_double, kinetic_w )
+    total_kinetic_w = real( sum_double, r_def )
+    call invoke_sum_X_rdouble( sum_double, potential )
+    total_potential = real( sum_double, r_def )
+    call invoke_sum_X_rdouble( sum_double, internal )
+    total_internal = real( sum_double, r_def )
+    call invoke_sum_X_rdouble( sum_double, moist_int )
+    total_moist_int = real( sum_double, r_def )
+    call invoke_sum_X_rdouble( sum_double, entropy_phys_dry )
+    total_entropy_phys_dry = real( sum_double, r_def )
+    call invoke_sum_X_rdouble( sum_double, entropy_dyn_dry )
+    total_entropy_dyn_dry = real( sum_double, r_def )
+    call invoke_sum_X_rdouble( sum_double, aam )
+    total_aam = real( sum_double, r_def )
 
     total_energy = total_kinetic_uv + total_kinetic_w + total_potential &
                  + total_internal

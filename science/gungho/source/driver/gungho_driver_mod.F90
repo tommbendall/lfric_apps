@@ -10,7 +10,7 @@
 module gungho_driver_mod
 
   use base_mesh_config_mod,        only : prime_mesh_name
-  use constants_mod,               only : r_def, l_def, str_def, i_def
+  use constants_mod,               only : r_def, r_double, l_def, str_def, i_def
   use derived_config_mod,          only : l_esm_couple
   use extrusion_mod,               only : TWOD
   use field_collection_mod,        only : field_collection_type
@@ -215,9 +215,9 @@ contains
     ! Total mass of dry atmosphere used for energy correction
     call modeldb%values%add_key_value( 'total_dry_mass', 0.0_r_def )
     ! Total energy of moist atmosphere for calculating energy correction
-    call modeldb%values%add_key_value( 'total_energy', 0.0_r_def )
+    call modeldb%values%add_key_value( 'total_energy', 0.0_r_double )
     ! Total energy of moist atmosphere at previous energy correction step
-    call modeldb%values%add_key_value( 'total_energy_previous', 0.0_r_def )
+    call modeldb%values%add_key_value( 'total_energy_previous', 0.0_r_double )
     if ( stochastic_physics == stochastic_physics_um ) then
       ! Random seed for stochastic physics
       call random_seed(size = random_seed_size)

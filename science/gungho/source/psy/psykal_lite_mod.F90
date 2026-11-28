@@ -795,33 +795,58 @@ map_adspc2_source_field(:,cell), ndf_adspc3_source_mask, &
     !
   end subroutine invoke_prolong_multidata_linear_kernel_type
 
-  !> @brief TEMPORARY DIAGNOSTIC: sum of an r_def field, accumulated and
-  !!        globally reduced in double precision
+  !> @brief Sum of an r_def field, accumulated and globally reduced in
+  !!        double precision
   !> @details Equivalent to the sum_X built-in, but the local accumulation and
-  !!         the MPI reduction use r_double regardless of r_def. Used to
-  !!         measure the error of single-precision sums.
+  !!         the MPI reduction use r_double regardless of r_def. A
+  !!         single-precision sum of many positive values is biased low, so
+  !!         this should be used where an accurate sum is needed. The OpenMP
+  !!         reduction follows the reproducible form PSyclone generates when
+  !!         using reprod: each thread accumulates into its own padded
+  !!         element, and these are combined in thread order.
   !> @param[out] total  Global sum of the field over owned dofs
   !> @param[in]  field  Field to sum
   subroutine invoke_sum_X_rdouble(total, field)
 
     use scalar_real64_mod, only: scalar_real64_type
+    !$ use omp_lib, only: omp_get_max_threads, omp_get_thread_num
 
     implicit none
 
     real(kind=r_double), intent(out) :: total
     type(field_type),    intent(in)  :: field
 
-    type(field_proxy_type)    :: field_proxy
-    type(scalar_real64_type)  :: global_sum
-    integer(kind=i_def)       :: df, loop_stop
+    ! Padding between thread accumulators avoids false sharing
+    integer(kind=i_def), parameter :: reprod_pad_size = 8
+
+    type(field_proxy_type)           :: field_proxy
+    type(scalar_real64_type)         :: global_sum
+    real(kind=r_double), allocatable :: l_sum(:,:)
+    integer(kind=i_def)              :: df, loop_stop, th_idx, nthreads
 
     field_proxy = field%get_proxy()
     loop_stop = field_proxy%vspace%get_last_dof_owned()
 
-    total = 0.0_r_double
+    nthreads = 1
+    !$ nthreads = omp_get_max_threads()
+    allocate( l_sum(reprod_pad_size, nthreads) )
+    l_sum = 0.0_r_double
+
+    !$omp parallel default(shared), private(df, th_idx)
+    th_idx = 1
+    !$ th_idx = omp_get_thread_num() + 1
+    !$omp do schedule(static)
     do df = 1, loop_stop
-      total = total + real(field_proxy%data(df), r_double)
+      l_sum(1, th_idx) = l_sum(1, th_idx) + real(field_proxy%data(df), r_double)
     end do
+    !$omp end do
+    !$omp end parallel
+
+    total = 0.0_r_double
+    do th_idx = 1, nthreads
+      total = total + l_sum(1, th_idx)
+    end do
+    deallocate( l_sum )
 
     global_sum%value = total
     total = global_sum%get_sum()

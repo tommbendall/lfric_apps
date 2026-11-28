@@ -29,7 +29,7 @@ module gungho_init_fields_mod
   use gungho_time_axes_mod,               only : gungho_time_axes_type, &
                                                  get_time_axes_from_collection
   use constants_mod,                      only : i_def, l_def, r_def, str_def, &
-                                                 r_second
+                                                 r_double, r_second
   use log_mod,                            only : log_event,       &
                                                  LOG_LEVEL_INFO,  &
                                                  LOG_LEVEL_ERROR, &
@@ -671,7 +671,7 @@ subroutine create_model_data( modeldb,           &
     type(gungho_time_axes_type), pointer :: model_axes
 
     real(r_def), pointer :: total_dry_mass
-    real(r_def), pointer :: total_energy_previous
+    real(r_double), pointer :: total_energy_previous
 
     type(field_collection_type), pointer :: moisture_fields => null()
     type(field_array_type), pointer      :: mr_array => null()

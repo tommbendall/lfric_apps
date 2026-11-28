@@ -48,8 +48,7 @@ contains
                                               get_detj_at_w3_fv
     use log_mod,                        only: log_event,         &
                                               log_scratch_space, &
-                                              LOG_LEVEL_ERROR,   &
-                                              LOG_LEVEL_INFO
+                                              LOG_LEVEL_ERROR
     use mesh_mod,                       only: mesh_type
     use mesh_collection_mod,            only: mesh_collection
     use operator_mod,                   only: operator_type
@@ -80,7 +79,8 @@ contains
     integer( kind=i_def ) :: element_order_h
     integer( kind=i_def ) :: element_order_v
     integer( kind=i_def ) :: mesh_id, method_to_use
-    ! TEMPORARY DIAGNOSTIC: sum of the same field in double precision
+    ! The sum is accumulated in double precision to avoid the low bias of a
+    ! single-precision sum, and rounded to r_def once at the end
     real( kind=r_double ) :: total_mass_double
 
     mesh_id = mesh%get_id()
@@ -93,6 +93,8 @@ contains
       method_to_use = integral_method
     end if
 
+    total_mass_double = 0.0_r_double
+
     select case( method_to_use )
     case( integral_method_fd )
       height_w3  => get_height_fv(config, mesh, W3)
@@ -103,15 +105,12 @@ contains
       call tot_col_mass%initialise( vector_space = &
                                     function_space_collection%get_fs( twod_mesh, 0, 0, W3 ) )
 
-      total_mass = 0.0_r_def
-
       call invoke( compute_column_integral_kernel_type( rho,             &
                                                         height_w3,       &
                                                         height_wth,      &
                                                         tot_col_mass,    &
                                                         planet_radius ), &
-                   inc_X_times_Y( tot_col_mass, dA ),                    &
-                   sum_X( total_mass, tot_col_mass ) )
+                   inc_X_times_Y( tot_col_mass, dA ) )
 
       call invoke_sum_X_rdouble( total_mass_double, tot_col_mass )
       nullify( height_w3, height_wth, twod_mesh, dA )
@@ -124,13 +123,11 @@ contains
 
       if (element_order_h == 0 .and. element_order_v == 0) then
         detj_at_w3 => get_detj_at_w3_fv( mesh )
-        call invoke( X_times_Y( mass, rho, detj_at_w3 ),  &
-                     sum_X( total_mass, mass ) )
+        call invoke( X_times_Y( mass, rho, detj_at_w3 ) )
       else
         mm_w3 => get_mass_matrix_fe( W3, mesh_id )
         ! Compute conserved quantities
-        call invoke( dg_matrix_vector_kernel_type( mass, rho, mm_w3 ),  &
-                     sum_X( total_mass, mass ) )
+        call invoke( dg_matrix_vector_kernel_type( mass, rho, mm_w3 ) )
       end if
 
       call invoke_sum_X_rdouble( total_mass_double, mass )
@@ -141,12 +138,7 @@ contains
       call log_event( log_scratch_space, LOG_LEVEL_ERROR )
     end select
 
-    write( log_scratch_space, '(A,E32.18,A,E32.18,A,E12.4)' )                &
-      'CHECK sum_X_rdouble mass: r_def=', total_mass,                        &
-      ' r_double=', total_mass_double,                                       &
-      ' (r_def-r_double)/r_double=',                                         &
-      ( real(total_mass, r_double) - total_mass_double ) / total_mass_double
-    call log_event( log_scratch_space, LOG_LEVEL_INFO )
+    total_mass = real( total_mass_double, r_def )
 
   end subroutine compute_total_mass_alg
 

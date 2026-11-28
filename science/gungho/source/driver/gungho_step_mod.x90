@@ -12,7 +12,7 @@
 module gungho_step_mod
 
   use conservation_algorithm_mod,     only : conservation_algorithm
-  use constants_mod,                  only : i_def, r_def, l_def
+  use constants_mod,                  only : i_def, r_def, r_double, l_def
   use energy_correction_config_mod,   only : encorr_usage,      &
                                              encorr_usage_none, &
                                              reset_hours
@@ -107,8 +107,8 @@ module gungho_step_mod
     class(timestep_method_type), pointer :: timestep_method => null()
 
     real(r_def), pointer :: total_dry_mass
-    real(r_def), pointer :: total_energy
-    real(r_def), pointer :: total_energy_previous
+    real(r_double), pointer :: total_energy
+    real(r_double), pointer :: total_energy_previous
 
     real( r_def )    :: dt
     logical( l_def ) :: use_moisture

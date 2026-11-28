@@ -6,7 +6,7 @@
 !>@brief Drives the execution of the (tangent) linear model.
 module linear_driver_mod
 
-  use constants_mod,              only : i_def, r_def, imdi, l_def, str_def, &
+  use constants_mod,              only : i_def, r_def, r_double, imdi, l_def, str_def, &
                                          i_medium
   use extrusion_mod,              only : TWOD
   use field_array_mod,            only : field_array_type
@@ -107,7 +107,7 @@ contains
     call modeldb%values%add_key_value( 'temperature_correction_io_value', &
                                        temp_corr_io_value )
     call modeldb%values%add_key_value( 'total_dry_mass', 0.0_r_def )
-    call modeldb%values%add_key_value( 'total_energy_previous', 0.0_r_def )
+    call modeldb%values%add_key_value( 'total_energy_previous', 0.0_r_double )
     if ( stochastic_physics == stochastic_physics_um ) then
       ! Random seed for stochastic physics
       call random_seed(size = random_seed_size)
