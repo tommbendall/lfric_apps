@@ -65,6 +65,19 @@ class vn32_t714(MacroUpgrade):
         self.remove_setting(
             config, ["namelist:timestepping", "inner_iterations"]
         )
+        # The solver tolerance has one value for each inner iteration
+        si_tol = self.get_setting_value(
+            config, ["namelist:mixed_solver", "si_tolerance"]
+        )
+        if si_tol not in [None, "''", ""]:
+            n_tol = 1
+            if outer not in [None, "''", ""] and inner not in [None, "''", ""]:
+                n_tol = int(outer) * int(inner)
+            self.change_setting_value(
+                config,
+                ["namelist:mixed_solver", "si_tolerance"],
+                ",".join([si_tol] * n_tol),
+            )
         # TR-BDF2 settings -----------------------------------------------------
         # This is easier because it's new and we can prescribe what to do
         self.add_setting(
@@ -86,6 +99,11 @@ class vn32_t714(MacroUpgrade):
         self.add_setting(
             config,
             ["namelist:timestepping", "tr_bdf2_bdf_physics"],
+            ".false.",
+        )
+        self.add_setting(
+            config,
+            ["namelist:timestepping", "tr_bdf2_tr_physics"],
             ".false.",
         )
 

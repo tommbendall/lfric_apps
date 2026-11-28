@@ -61,6 +61,12 @@ inner loop calls the implicit forcing terms and the linear solver.
   the Trapezoidal (TR) stage of the TR-BDF2 scheme.
 * ``inner_iterations_bdf2``: the number of inner Newton iterations to perform
   in the Backwards Difference (BDF2) stage of the TR-BDF2 scheme.
+* ``tr_bdf2_tr_physics``: if true, the fast physics is also called in each
+  outer iteration of the TR stage, over the length of the TR stage. The
+  stochastic physics is not called in the TR stage. This requires
+  ``tr_bdf2_transport='cheap'``, ``solver_moisture_conservation``, physics,
+  wave dynamics, a moist formulation and at least two outer iterations, and is
+  not compatible with ``llcs_first_outer``.
 
 Semi-Implicit off-centering and relaxation parameters
 -------------------------------------------------------
@@ -91,6 +97,12 @@ the role that these parameters play in the linear solver formulation.
   than one Quasi-Newton inner iteration, it is recommended to set
   ``tau_t=1``, as the potential temperature transport term is not updated
   between inner iterations.
+* ``si_tolerance``: relative tolerance of the mixed solver, with one value for
+  each inner iteration of the timestep, in the order that they are performed.
+  The length must equal the sum of ``inner_iterations_si`` for the
+  Semi-Implicit scheme. For TR-BDF2 it must equal the sum of
+  ``inner_iterations_tr`` plus the sum of ``inner_iterations_bdf2``, with the
+  values for the TR stage first.
 
 Runge-Kutta options
 --------------------

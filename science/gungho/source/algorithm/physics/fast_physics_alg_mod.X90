@@ -125,7 +125,13 @@ contains
   !> @param[in,out] stph_fields         Fields for stochastic physics scheme
   !> @param[in]     outer               Outer loop counter
   !> @param[in]     clock               The clock object
-  !> @param[in]     dt                  The model timestep length
+  !> @param[in]     dt                  The length of the timestep of the physics
+  !> @param[in]     dt_factor           (Optional) Length of the timestep of the
+  !!                                    physics as a fraction of the model
+  !!                                    timestep, default 1
+  !> @param[in]     tr_stage            (Optional) Whether this is called in the
+  !!                                    TR stage of TR-BDF2, in which the
+  !!                                    stochastic physics is not called
   !!                                    diagnostics
     subroutine fast_physics(config,                                             &
                             du, dtheta, mr, theta, rho, u_n, exner, mr_n,       &
@@ -138,7 +144,7 @@ contains
                             spt_power_law,                                      &
                             skeb_spectral_coeffc, skeb_spectral_coeffs,         &
                             skeb_power_law,                                     &
-                            outer, clock, dt)
+                            outer, clock, dt, dt_factor, tr_stage)
 
     implicit none
 
@@ -179,6 +185,8 @@ contains
     integer(kind=i_def),     intent(in) :: outer
     class(model_clock_type), intent(in) :: clock
     real(kind=r_def),        intent(in) :: dt
+    real(kind=r_def), optional, intent(in) :: dt_factor
+    logical(kind=l_def), optional, intent(in) :: tr_stage
 
     ! Local fields...
     type( field_type ) :: theta_latest, u_latest
@@ -223,6 +231,10 @@ contains
 
     ! Flag to indicate that moisture mixing ratio fields are being used
     logical(kind=l_def) :: use_moisture
+#ifdef UM_PHYSICS
+    ! Whether the stochastic physics is called
+    logical(kind=l_def) :: call_stph
+#endif
     real( kind=r_def )  :: Rv, cpv, cl
 
     integer(i_def) :: i_mr
@@ -231,6 +243,13 @@ contains
     if ( LPROF ) call start_timing( id, 'fast_physics' )
 
     use_moisture = ( moisture_formulation /= moisture_formulation_dry )
+#ifdef UM_PHYSICS
+    call_stph = .true.
+    if ( present(tr_stage) ) call_stph = .not. tr_stage
+#else
+    ! The timestep factor is only used by the UM boundary layer
+    if ( present(dt_factor) ) continue
+#endif
 
     if (write_conservation_diag .and. outer == outer_iterations .and. &
         use_moisture ) then
@@ -276,7 +295,8 @@ contains
                         derived_fields, radiation_fields, orography_fields, &
                         turbulence_fields, convection_fields, cloud_fields, &
                         surface_fields, soil_fields, snow_fields,           &
-                        microphysics_fields, aerosol_fields, outer, clock)
+                        microphysics_fields, aerosol_fields, outer, clock,  &
+                        dt_factor)
         call invoke(inc_X_plus_Y(theta_latest, dtheta), &
                     inc_X_plus_Y(u_latest, du) )
       end if
@@ -379,7 +399,8 @@ contains
                         derived_fields, radiation_fields, orography_fields, &
                         turbulence_fields, convection_fields, cloud_fields, &
                         surface_fields, soil_fields, snow_fields,           &
-                        microphysics_fields, aerosol_fields, outer, clock)
+                        microphysics_fields, aerosol_fields, outer, clock,  &
+                        dt_factor)
         call invoke(inc_X_plus_Y(theta_latest, dtheta), &
                     inc_X_plus_Y(u_latest, du) )
       end if
@@ -414,7 +435,8 @@ contains
     ! Add Stochastic physics
     !--------------------------------------------------------------------
     if (stochastic_physics == stochastic_physics_um .and. &
-        stochastic_physics_placement == stochastic_physics_placement_fast) then
+        stochastic_physics_placement == stochastic_physics_placement_fast .and. &
+        call_stph) then
       call stph_fields%get_field('dmv_stph', dmv_stph)
       call stph_fields%get_field('dtheta_stph', dtheta_stph)
       call stph_fields%get_field('du_stph', du_stph)

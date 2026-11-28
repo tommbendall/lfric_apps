@@ -67,6 +67,9 @@ module tr_bdf2_timestep_alg_mod
   use derive_exner_from_eos_alg_mod,                                           &
                                   only: derive_exner_from_eos
   use fast_physics_alg_mod,       only: fast_physics
+#ifdef UM_PHYSICS
+  use um_clock_init_mod,          only: set_um_timestep
+#endif
   use gungho_transport_control_alg_mod,                                        &
                                   only: gungho_transport_control_alg_init,     &
                                         gungho_transport_control_alg
@@ -759,6 +762,8 @@ contains
     type(field_collection_type) :: stage_tracers_dag
     type(field_collection_type) :: stage_tracers_bdf
     real(kind=r_def)            :: staged_dt
+    real(kind=r_def)            :: staged_dt_tr
+    integer(kind=i_def)         :: outer_phys
     ! Sums of the diagnostics of the physics of both stages, if it is in both
     type(field_collection_type) :: diag_sum
     logical(kind=l_def)         :: checkpoint_reference_fields
@@ -798,12 +803,15 @@ contains
     integer(kind=i_def)               :: outer_iterations
     integer(kind=i_def), allocatable  :: inner_iterations_tr(:)
     integer(kind=i_def), allocatable  :: inner_iterations_bdf2(:)
+    real(kind=r_def), allocatable     :: si_tolerance(:)
+    integer(kind=i_def)               :: tolerance_index
     logical(kind=l_def)               :: cheap_update
     logical(kind=l_def)               :: transport_ageofair
     logical(kind=l_def)              :: tr_bdf2_cheap_transport
     real(kind=r_def)                 :: one_minus_gamma3
     integer(kind=i_def)              :: tr_bdf2_first_guess
     logical(kind=l_def)              :: tr_bdf2_bdf_physics
+    logical(kind=l_def)              :: tr_bdf2_tr_physics
 
     if (LPROF) call start_timing(id, 'tr_bdf2_timestep_alg')
 
@@ -837,6 +845,7 @@ contains
     allocate(inner_iterations_bdf2(outer_iterations))
     inner_iterations_tr(:) = self%config%timestepping%inner_iterations_tr()
     inner_iterations_bdf2(:) = self%config%timestepping%inner_iterations_bdf2()
+    si_tolerance = self%config%mixed_solver%si_tolerance()
     tr_bdf2_cheap_transport = (                                                &
         self%config%timestepping%tr_bdf2_transport() == tr_bdf2_transport_cheap &
     )
@@ -844,6 +853,10 @@ contains
     tr_bdf2_first_guess = self%config%timestepping%tr_bdf2_first_guess()
     tr_bdf2_bdf_physics = (                                                    &
         self%config%timestepping%tr_bdf2_bdf_physics()                         &
+        .and. use_physics .and. use_wavedynamics                               &
+    )
+    tr_bdf2_tr_physics = (                                                     &
+        self%config%timestepping%tr_bdf2_tr_physics()                          &
         .and. use_physics .and. use_wavedynamics                               &
     )
     limited_area = self%config%boundaries%limited_area()
@@ -868,6 +881,9 @@ contains
       staged_dt = 2.0_r_def*gamma*dt
       call diag_sum%initialise(name='diag_sum')
     end if
+
+    ! The length of the fast physics in the TR stage
+    staged_dt_tr = 2.0_r_def*gamma*dt
 
     if (limited_area .and. use_wavedynamics) then
 
@@ -970,10 +986,11 @@ contains
     ! Move the tracers that are changed by the BDF physics out of the
     ! collections that are transported once, over the whole timestep
     call stage_tracers%initialise(name='stage_tracers')
-    if (tr_bdf2_bdf_physics) then
+    if (tr_bdf2_bdf_physics .or. tr_bdf2_tr_physics) then
       call setup_stage_tracers(                                                &
           stage_tracers, cloud_fields, microphysics_fields,                    &
-          adv_tracer_all_outer, adv_tracer_last_outer                          &
+          convection_fields, adv_tracer_all_outer, adv_tracer_last_outer,      &
+          tr_bdf2_bdf_physics, tr_bdf2_tr_physics                              &
       )
     end if
 
@@ -1144,6 +1161,78 @@ contains
       end if
 
       ! ====================================================================== !
+      ! FAST PHYSICS -- TR STAGE
+      ! ====================================================================== !
+
+      if (tr_bdf2_tr_physics) then
+        ! The residual of the TR stage is needed for the predictors
+        call rhs_alg(                                                          &
+            self%rhs_m, -gamma*dt, self%state_m, self%state_m, moist_dyn,      &
+            compute_eos=.true., compute_rhs_t_d=.true., dlayer_rhs=dlayer_on,  &
+            stepper=stepper_tr, model_clock=model_clock                        &
+        )
+
+        call calc_phys_predictors_alg(                                         &
+            derived_fields, self%rhs_m, self%rhs_adv, self%rhs_n,              &
+            self%state_m, self%state_dag, lbc_fields, model_clock              &
+        )
+
+        ! Only the first outer iteration is treated as the first outer
+        ! iteration of the physics. No TR iteration is the final iteration
+        if (outer == 1) then
+          outer_phys = 1_i_def
+        else
+          outer_phys = 0_i_def
+        end if
+
+#ifdef UM_PHYSICS
+        call set_um_timestep(staged_dt_tr, recalc_mphys_constants=.false.)
+#endif
+        call fast_physics(                                                     &
+            self%config, self%du, self%dtheta, mr, self%state_n(igh_t),        &
+            self%state_n(igh_d), self%state_n(igh_u), self%state_n(igh_p),     &
+            self%mr_n, derived_fields, radiation_fields, microphysics_fields,  &
+            orography_fields, turbulence_fields, convection_fields,            &
+            cloud_fields, surface_fields, soil_fields, snow_fields,            &
+            chemistry_fields, aerosol_fields, stph_fields,                     &
+            spt_spectral_coeffc, spt_spectral_coeffs, spt_power_law,           &
+            skeb_spectral_coeffc, skeb_spectral_coeffs, skeb_power_law,        &
+            outer_phys, model_clock, staged_dt_tr, dt_factor=2.0_r_def*gamma,  &
+            tr_stage=.true.                                                    &
+        )
+
+        outer_smagorinsky = (                                                  &
+            smagorinsky .and.                                                  &
+            smagorinsky_placement == smagorinsky_placement_outer               &
+        )
+        if (outer_smagorinsky) then
+          call smagorinsky_alg(                                                &
+              self%config, self%dtheta, self%du, mr,                           &
+              self%state_m(igh_t), self%state_m(igh_u), derived_fields,        &
+              cloud_fields, self%state_m(igh_d), self%state_m(igh_p),          &
+              staged_dt_tr, model_clock                                        &
+          )
+        end if
+#ifdef UM_PHYSICS
+        call set_um_timestep(dt, recalc_mphys_constants=.false.)
+#endif
+
+        ! Copy increments into rhs_phys, including multiplication by the mass
+        ! matrix. rhs_phys is reset because matrix_vector_kernel_type
+        ! increments the field
+        call set_bundle_scalar(0.0_r_def, self%rhs_phys, bundle_size)
+        call invoke(                                                           &
+            name="update_rhs_phys_from_tr_fast_physics",                       &
+            dg_inc_matrix_vector_kernel_type(                                  &
+                self%rhs_phys(igh_t), self%dtheta, mm_wt                       &
+            ),                                                                 &
+            matrix_vector_kernel_type(                                         &
+                self%rhs_phys(igh_u), self%du, mm_vel),                        &
+            enforce_bc_kernel_type(self%rhs_phys(igh_u))                       &
+        )
+      end if
+
+      ! ====================================================================== !
       ! Inner dynamics loop
       ! ====================================================================== !
       if (use_wavedynamics) then
@@ -1156,12 +1245,16 @@ contains
           ! --------------------------------------------------------------------
           ! Forcings: time-level m
           ! --------------------------------------------------------------------
-          call rhs_alg(                                                        &
-              self%rhs_m, -gamma*dt, self%state_m, self%state_m, moist_dyn,    &
-              compute_eos=.true., compute_rhs_t_d=(inner==1),                  &
-              dlayer_rhs=dlayer_on, stepper=stepper_tr,                        &
-              model_clock=model_clock                                          &
-          )
+          ! With physics in the TR stage, this is already calculated for the
+          ! predictors
+          if (.not. (tr_bdf2_tr_physics .and. inner == 1)) then
+            call rhs_alg(                                                      &
+                self%rhs_m, -gamma*dt, self%state_m, self%state_m, moist_dyn,  &
+                compute_eos=.true., compute_rhs_t_d=(inner==1),                &
+                dlayer_rhs=dlayer_on, stepper=stepper_tr,                      &
+                model_clock=model_clock                                        &
+            )
+          end if
 
           !---------------------------------------------------------------------
           ! LAM LBCs and RHS
@@ -1179,12 +1272,15 @@ contains
           !---------------------------------------------------------------------
           ! Compute the residuals
           !---------------------------------------------------------------------
-          ! Add on advective terms: rhs = rhs_n - rhs_m + rhs_adv
+          ! Add on advective terms: rhs = rhs_n - rhs_m + rhs_adv (+ rhs_phys)
           ! (reuse rhs_m for rhs)
           call bundle_axpy(                                                    &
               -1.0_r_def, self%rhs_m, self%rhs_n, self%rhs_m, bundle_size      &
           )
           call add_bundle(self%rhs_m, self%rhs_adv, self%rhs_m, bundle_size)
+          if (tr_bdf2_tr_physics) then
+            call add_bundle(self%rhs_m, self%rhs_phys, self%rhs_m, bundle_size)
+          end if
 
           if (limited_area) then
             if (inner == 1 .and. outer == 1) then
@@ -1220,10 +1316,17 @@ contains
           !---------------------------------------------------------------------
           ! Solve system: A*inc = rhs_m, and increment state by inc
           !---------------------------------------------------------------------
+          ! Index of the tolerance for this inner iteration
+          tolerance_index = inner
+          if (outer > 1) then
+            tolerance_index = tolerance_index                                  &
+                + sum(inner_iterations_tr(1:outer-1))
+          end if
           call semi_implicit_solver_alg_step(                                  &
               self%state_m, self%rhs_m,                                        &
               dry_flux_solver, moist_dyn(gas_law), mr,                         &
-              first_iteration=(inner==1), stepper=stepper_tr                   &
+              first_iteration=(inner==1), stepper=stepper_tr,                  &
+              tolerance=si_tolerance(tolerance_index)                          &
           )
 
           ! If not already done update factors for moist dynamics
@@ -1667,10 +1770,17 @@ contains
           !---------------------------------------------------------------------
           ! Solve system: A*inc = rhs_np1, and increment state by inc
           !---------------------------------------------------------------------
+          ! Index of the tolerance for this inner iteration, after the TR stage
+          tolerance_index = inner + sum(inner_iterations_tr)
+          if (outer > 1) then
+            tolerance_index = tolerance_index                                  &
+                + sum(inner_iterations_bdf2(1:outer-1))
+          end if
           call semi_implicit_solver_alg_step(                                  &
               self%state, self%rhs_np1,                                        &
               dry_flux_solver, moist_dyn(gas_law), mr,                         &
-              first_iteration=(inner==1), stepper=stepper_bdf2                 &
+              first_iteration=(inner==1), stepper=stepper_bdf2,                &
+              tolerance=si_tolerance(tolerance_index)                          &
           )
 
           ! If not already done update factors for moist dynamics
@@ -1848,6 +1958,7 @@ contains
 
     deallocate(inner_iterations_tr)
     deallocate(inner_iterations_bdf2)
+    deallocate(si_tolerance)
 
     if (LPROF) call stop_timing(id, 'tr_bdf2_timestep_alg')
 
@@ -1861,29 +1972,49 @@ contains
   !> @param[in,out] stage_tracers          Collection of the stage tracers
   !> @param[in]     cloud_fields           Fields for cloud scheme
   !> @param[in]     microphysics_fields    Fields for mphys scheme
+  !> @param[in]     convection_fields      Fields for convection scheme
   !> @param[in,out] adv_tracer_all_outer   Group of fields to be advected
   !> @param[in,out] adv_tracer_last_outer  Group of fields to be advected
+  !> @param[in]     bdf_physics            Whether the BDF physics is used
+  !> @param[in]     tr_physics             Whether the TR physics is used
   subroutine setup_stage_tracers(                                              &
-          stage_tracers, cloud_fields, microphysics_fields,                    &
-          adv_tracer_all_outer, adv_tracer_last_outer                          &
+          stage_tracers, cloud_fields, microphysics_fields, convection_fields, &
+          adv_tracer_all_outer, adv_tracer_last_outer, bdf_physics, tr_physics &
   )
 
     use cloud_config_mod,          only: scheme, scheme_pc2
     use microphysics_config_mod,   only: l_mcr_precfrac
     use pure_abstract_field_mod,   only: pure_abstract_field_type
     use section_choice_config_mod, only: cloud, cloud_um
+#ifdef UM_PHYSICS
+    use cv_run_mod,                only: l_conv_prog_precip,                   &
+                                         l_conv_prog_dtheta,                   &
+                                         l_conv_prog_dq,                       &
+                                         adv_conv_prog_dtheta,                 &
+                                         adv_conv_prog_dq
+#endif
 
     implicit none
 
     type(field_collection_type), intent(inout) :: stage_tracers
     type(field_collection_type), intent(in)    :: cloud_fields
     type(field_collection_type), intent(in)    :: microphysics_fields
+    type(field_collection_type), intent(in)    :: convection_fields
     type(field_collection_type), intent(inout) :: adv_tracer_all_outer
     type(field_collection_type), intent(inout) :: adv_tracer_last_outer
+    logical(kind=l_def),         intent(in)    :: bdf_physics
+    logical(kind=l_def),         intent(in)    :: tr_physics
 
     character(len=str_def), parameter :: cloud_names(3) =                      &
         [character(len=str_def) :: 'liquid_fraction', 'frozen_fraction',       &
                                    'bulk_fraction']
+
+#ifdef UM_PHYSICS
+    character(len=str_def), parameter :: conv_prog_names(3) =                  &
+        [character(len=str_def) :: 'conv_prog_dtheta', 'conv_prog_dmv',        &
+                                   'conv_prog_precip']
+    logical(kind=l_def)                      :: use_conv_prog(3)
+#endif
 
     type(field_type),                pointer :: stage_field
     class(pure_abstract_field_type), pointer :: stage_ptr
@@ -1899,11 +2030,13 @@ contains
         end if
       end do
 
-      call cloud_fields%get_field('departure_exner_wth', stage_field)
-      stage_ptr => stage_field
-      call stage_tracers%add_reference_to_field(stage_ptr)
-      if (adv_tracer_last_outer%field_exists('departure_exner_wth')) then
-        call adv_tracer_last_outer%remove_field('departure_exner_wth')
+      if (bdf_physics) then
+        call cloud_fields%get_field('departure_exner_wth', stage_field)
+        stage_ptr => stage_field
+        call stage_tracers%add_reference_to_field(stage_ptr)
+        if (adv_tracer_last_outer%field_exists('departure_exner_wth')) then
+          call adv_tracer_last_outer%remove_field('departure_exner_wth')
+        end if
       end if
     end if
 
@@ -1914,6 +2047,29 @@ contains
       if (adv_tracer_all_outer%field_exists('precfrac')) then
         call adv_tracer_all_outer%remove_field('precfrac')
       end if
+    end if
+
+    ! The other tracers of the group transported on every outer iteration are
+    ! changed by the fast physics. These are the convective prognostics
+    if (tr_physics) then
+#ifdef UM_PHYSICS
+      use_conv_prog(1) = l_conv_prog_dtheta .and. adv_conv_prog_dtheta
+      use_conv_prog(2) = l_conv_prog_dq .and. adv_conv_prog_dq
+      use_conv_prog(3) = l_conv_prog_precip
+      do i = 1, size(conv_prog_names)
+        if (use_conv_prog(i)) then
+          call convection_fields%get_field(trim(conv_prog_names(i)), stage_field)
+          stage_ptr => stage_field
+          call stage_tracers%add_reference_to_field(stage_ptr)
+          if (adv_tracer_all_outer%field_exists(trim(conv_prog_names(i)))) then
+            call adv_tracer_all_outer%remove_field(trim(conv_prog_names(i)))
+          end if
+        end if
+      end do
+#else
+      ! The convective prognostics only exist with the UM physics
+      if (convection_fields%field_exists('conv_prog_dtheta')) continue
+#endif
     end if
 
   end subroutine setup_stage_tracers

@@ -335,6 +335,40 @@ rates of the two stages, weighted by their lengths. Diagnostics of the
 increments from the two stages are summed to give the increments over the
 timestep, and diagnostics of rates are averaged with the same weights.
 
+Fast physics in the TR stage
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In the coupling above, the fast physics :math:`\mathcal{P}_F` is only evaluated
+in the BDF2 stage. As an option, it is also evaluated within the outer loop of
+the TR stage. The TR-stage problem then becomes
+
+.. math:: :label: trbdf2_tr_physics
+
+   \boldsymbol{X}^{m} + \gamma\Delta t\,\mathcal{F}(\boldsymbol{X}^m)
+   + 2\gamma\Delta t\,\mathcal{P}_F(\boldsymbol{X}^{m})
+   = \boldsymbol{X}^p,
+
+so that the fast physics acts over the length of the TR stage,
+:math:`2\gamma\Delta t`. As in the Semi-Implicit scheme, the physics is given
+predictors for the potential temperature and wind that are calculated from the
+residual of the TR stage and the transport, and its increments are added to the
+residual of the linear solve. The fast physics of the BDF2 stage is
+unchanged and still acts over :math:`\Delta t`.
+
+The tracers that are changed by the fast physics and are transported on every
+outer iteration are also transported in the TR stage, from the state after the
+slow physics, and then in the BDF2 stage from the state at the end of the TR
+stage, as for the moisture. Only the final outer iteration of the BDF2 stage is
+treated as the final outer iteration of the fast physics, so schemes that save
+their state or write diagnostics do so once per timestep. The stochastic
+physics is not evaluated in the TR stage.
+
+The fast physics increments of the TR stage are not included in the state
+:math:`\boldsymbol{X}^q`, so enter the state of the BDF2 stage only through
+:math:`\gamma_3\boldsymbol{X}^m`. As the fast physics is treated implicitly,
+this is not expected to double count its effect, but this has not been
+verified.
+
 Moisture
 ~~~~~~~~~
 
