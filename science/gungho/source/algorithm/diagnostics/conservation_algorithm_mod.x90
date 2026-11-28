@@ -87,6 +87,7 @@ contains
                           potential, internal, moist_int
     type( field_type ) :: entropy_phys_dry, entropy_dyn_dry
 
+    character(len=32) :: fmt_value
     real(kind=r_def) :: total_mass, total_aam, total_energy, &
                         total_kinetic_uv, total_kinetic_w,   &
                         total_potential, total_internal,     &
@@ -164,34 +165,36 @@ contains
     total_energy = total_kinetic_uv + total_kinetic_w + total_potential &
                  + total_internal
 
-    write( log_scratch_space, '(A, E32.24)') &
+    write( fmt_value, '(A,I0,A)' ) '(A,E32.', precision(1.0_r_def) + 3, ')'
+
+    write( log_scratch_space, fmt_value ) &
           'Conservation: dry mass ', total_mass
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: total energy ', total_energy
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: horizontal kinetic energy ', total_kinetic_uv
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: vertical kinetic energy ', total_kinetic_w
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: potential energy ', total_potential
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: dry internal energy ', total_internal
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: moist internal energy ', total_moist_int
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: dry aam ', total_aam
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: dry physical entropy ', total_entropy_phys_dry
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
-    write( log_scratch_space, '(A, E32.24)') &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: dry dynamic entropy ', total_entropy_dyn_dry
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
 

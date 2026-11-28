@@ -20,6 +20,15 @@ FFLAGS_SOCRATES_WARNINGS = -Werror=unused-variable
 
 science/src/socrates/%.o science/src/socrates/%.mod: private FFLAGS_EXTRA = $(FFLAGS_SOCRATES_WARNINGS)
 
+# Transport update kernels: with -Ofast, single-precision division uses a
+# reciprocal estimate that always rounds low, which gives a systematic loss of
+# moisture mass. -mno-recip (x86 only) restores correctly rounded division.
+ifeq ($(shell uname -m),x86_64)
+%swift_inner_update_kernel_mod.o: private FFLAGS_EXTRA = -mno-recip
+%swift_outer_update_kernel_mod.o: private FFLAGS_EXTRA = -mno-recip
+%ffsl_advective_updates_alg_mod_psy.o: private FFLAGS_EXTRA = -mno-recip
+endif
+
 # We remove bounds checking (applied by -fcheck=all) and underflow checking. The
 # latter is due to regular permitting of exponents going to zero for small numbers
 # to imply total extinction of radiation passing through a medium

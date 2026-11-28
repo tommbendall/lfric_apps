@@ -7,7 +7,8 @@
 module update_energy_correction_alg_mod
 
   use config_mod,                    only: config_type
-  use constants_mod,                 only: r_def, i_def, pi
+  use compute_total_energy_alg_mod,  only: total_energy_double
+  use constants_mod,                 only: r_def, r_double, i_def, pi
   use energy_correction_config_mod,  only: encorr_usage,      &
                                            encorr_usage_diag, &
                                            reset_hours
@@ -18,6 +19,7 @@ module update_energy_correction_alg_mod
                                            LOG_LEVEL_DEBUG,   &
                                            LOG_LEVEL_INFO
   use mesh_mod,                      only: mesh_type
+  use psykal_lite_mod,               only: invoke_sum_X_rdouble
   use sci_geometric_constants_mod,   only: get_da_msl_proj
 
   ! Configuration modules
@@ -28,6 +30,10 @@ module update_energy_correction_alg_mod
 
   private
   public :: update_energy_correction_alg
+
+  ! TEMPORARY DIAGNOSTIC: previous total energy, summed in double precision
+  real(kind=r_double), save :: energy_double_previous = 0.0_r_double
+  logical,             save :: energy_double_previous_set = .false.
 
 contains
 
@@ -62,6 +68,10 @@ contains
     real( kind=r_def ) :: energy_change
     real( kind=r_def ) :: energy_discrepancy
     real( kind=r_def ) :: net_energy_source
+    ! TEMPORARY DIAGNOSTIC: the same calculation using double precision sums
+    real( kind=r_double ) :: net_source_double, energy_change_double
+    real( kind=r_double ) :: discrepancy_double, rate_double, surf_heat_double
+    real( kind=r_double ) :: energy_prev_double
 
     area = 4.0_r_def * pi * planet_radius ** 2_i_def
     correction_period = reset_hours * 3600.0_r_def
@@ -72,6 +82,7 @@ contains
 
     call invoke( inc_aX_times_Y(dt, accumulated_fluxes, dA),                    &
                  sum_X(net_energy_source, accumulated_fluxes) )
+    call invoke_sum_X_rdouble( net_source_double, accumulated_fluxes )
 
     ! Total energy correction during previous correction period
     if ( encorr_usage == encorr_usage_diag ) then
@@ -88,6 +99,49 @@ contains
 
     temperature_correction_rate = -energy_discrepancy /                        &
                                    ( cv * total_dry_mass * correction_period )
+
+    ! TEMPORARY DIAGNOSTIC: repeat the calculation with double precision sums
+    ! The previous correction (r_def) is still used, so only the sums differ
+    if ( energy_double_previous_set ) then
+      energy_prev_double = energy_double_previous
+    else
+      energy_prev_double = real( total_energy_previous, r_double )
+    end if
+    energy_change_double = total_energy_double - energy_prev_double
+    discrepancy_double = energy_change_double - ( net_source_double +         &
+                         real( energy_corr_previous, r_double ) )
+    surf_heat_double = discrepancy_double /                                   &
+                       ( real( correction_period * area, r_double ) )
+    rate_double = -discrepancy_double /                                       &
+                  ( real( cv * total_dry_mass * correction_period, r_double ) )
+
+    write(log_scratch_space, '(A,3E32.18)')                                   &
+      'CHECK energy correction, net source: r_def, r_double, diff = ',        &
+      net_energy_source, net_source_double,                                   &
+      real( net_energy_source, r_double ) - net_source_double
+    call log_event(log_scratch_space, LOG_LEVEL_INFO)
+    write(log_scratch_space, '(A,3E32.18)')                                   &
+      'CHECK energy correction, energy change: r_def, r_double, diff = ',     &
+      energy_change, energy_change_double,                                    &
+      real( energy_change, r_double ) - energy_change_double
+    call log_event(log_scratch_space, LOG_LEVEL_INFO)
+    write(log_scratch_space, '(A,3E32.18)')                                   &
+      'CHECK energy correction, discrepancy: r_def, r_double, diff = ',       &
+      energy_discrepancy, discrepancy_double,                                 &
+      real( energy_discrepancy, r_double ) - discrepancy_double
+    call log_event(log_scratch_space, LOG_LEVEL_INFO)
+    write(log_scratch_space, '(A,3E32.18)')                                   &
+      'CHECK energy correction, surf_heat: r_def, r_double, diff = ',         &
+      surf_heat, surf_heat_double,                                            &
+      real( surf_heat, r_double ) - surf_heat_double
+    call log_event(log_scratch_space, LOG_LEVEL_INFO)
+    write(log_scratch_space, '(A,3E32.18)')                                   &
+      'CHECK energy correction, temperature rate: r_def, r_double, diff = ',  &
+      temperature_correction_rate, rate_double,                               &
+      real( temperature_correction_rate, r_double ) - rate_double
+    call log_event(log_scratch_space, LOG_LEVEL_INFO)
+    energy_double_previous = total_energy_double
+    energy_double_previous_set = .true.
 
     write(log_scratch_space, '(''total_dry_mass = '', e30.22)') total_dry_mass
     call log_event(log_scratch_space, LOG_LEVEL_DEBUG)

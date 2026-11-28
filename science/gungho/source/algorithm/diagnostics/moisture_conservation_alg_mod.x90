@@ -84,8 +84,13 @@ contains
     type(mesh_type), pointer :: mesh => null()
     type(mesh_type), pointer :: shifted_mesh => null()
     integer(tik)             :: id
+    ! Output formats with enough digits to represent r_def values exactly
+    character(len=32)        :: fmt_value, fmt_species
 
     if ( LPROF ) call start_timing( id, 'diags.moisture_conservation' )
+
+    write( fmt_value, '(A,I0,A)' ) '(2A,E32.', precision(1.0_r_def) + 3, ')'
+    write( fmt_species, '(A,I0,A)' ) '(A,I3,2A,E32.', precision(1.0_r_def) + 3, ')'
 
     element_order_h = rho_d%get_element_order_h()
     element_order_v = rho_d%get_element_order_v()
@@ -132,16 +137,16 @@ contains
                  sum_X(total_water_sum, mass_X_shifted) )
 
     ! Output diagnostic values to log
-    write( log_scratch_space, '(2A,E32.12)' ) &
+    write( log_scratch_space, fmt_value ) &
       'Conservation: dry mass, ', stage, total_dry
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
     do i_mr = 1, nummr
-      write( log_scratch_space, '(A,I3,2A,E32.12)' )              &
+      write( log_scratch_space, fmt_species )                      &
         'Conservation: mass of water species', i_mr, ', ', stage, &
         total_water_all(i_mr)
         call log_event( log_scratch_space, LOG_LEVEL_INFO )
     end do
-    write( log_scratch_space, '(2A,E32.12)' ) &
+    write( log_scratch_space, fmt_value ) &
       'Conservation: total water, ', stage, total_water_sum
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
 

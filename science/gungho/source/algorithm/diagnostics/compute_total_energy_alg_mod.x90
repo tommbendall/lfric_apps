@@ -11,7 +11,7 @@ module compute_total_energy_alg_mod
   use compute_energetics_kernel_mod, &
                                      only: compute_energetics_kernel_type
   use config_mod,                    only: config_type
-  use constants_mod,                 only: r_def, i_def, pi
+  use constants_mod,                 only: r_def, r_double, i_def, pi
   use driver_water_constants_mod,    only: Lc => latent_heat_h2o_condensation, &
                                            Lf => latent_heat_h2o_fusion
   use energy_correction_config_mod,  only: integral_method,    &
@@ -30,8 +30,10 @@ module compute_total_energy_alg_mod
   use log_mod,                       only: log_event,         &
                                            log_scratch_space, &
                                            LOG_LEVEL_DEBUG,   &
-                                           LOG_LEVEL_ERROR
+                                           LOG_LEVEL_ERROR,   &
+                                           LOG_LEVEL_INFO
   use physics_mappings_alg_mod,      only: map_physics_scalars
+  use psykal_lite_mod,               only: invoke_sum_X_rdouble
   use dycore_constants_mod,          only: get_geopotential
   use mesh_mod,                      only: mesh_type
   use mr_indices_mod,                only: nummr, imr_cl, imr_ci, imr_r, imr_s
@@ -46,6 +48,10 @@ module compute_total_energy_alg_mod
 
   private
   public :: compute_total_energy_alg
+  public :: total_energy_double
+
+  ! TEMPORARY DIAGNOSTIC: most recent total energy summed in double precision
+  real(kind=r_double), save :: total_energy_double = 0.0_r_double
 
 contains
 
@@ -171,6 +177,7 @@ contains
                    inc_X_plus_Y( energy, potential ),                     &
                    inc_X_plus_Y( energy, internal ),                      &
                    sum_X( total_energy, energy ) )
+      call invoke_sum_X_rdouble( total_energy_double, energy )
 
       nullify( w3_fs, chi, panel_id )
 
@@ -238,6 +245,7 @@ contains
                                                         planet_radius ),                   &
                    inc_X_times_Y( tot_col_energy, dA ),                             &
                    sum_X( total_energy, tot_col_energy ) )
+      call invoke_sum_X_rdouble( total_energy_double, tot_col_energy )
 
       nullify( dA, height_w3, height_wth )
       nullify( theta_in_w3, u_in_w3, v_in_w3, w_in_w3 )
@@ -250,6 +258,14 @@ contains
 
     write( log_scratch_space, '(''compute_total_energy: '', e30.22)' ) total_energy
     call log_event( log_scratch_space, LOG_LEVEL_DEBUG )
+
+    write( log_scratch_space, '(A,E32.18,A,E32.18,A,E12.4)' )                &
+      'CHECK sum_X_rdouble energy: r_def=', total_energy,                    &
+      ' r_double=', total_energy_double,                                     &
+      ' (r_def-r_double)/r_double=',                                         &
+      ( real(total_energy, r_double) - total_energy_double )                 &
+      / total_energy_double
+    call log_event( log_scratch_space, LOG_LEVEL_INFO )
 
     nullify( geopotential )
 

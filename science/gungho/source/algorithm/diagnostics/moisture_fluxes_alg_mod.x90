@@ -73,6 +73,7 @@ contains
     type(field_type), pointer                 :: moist_flux_bl => null()
     real(kind=r_def)                          :: bl_source_mass, mp_sink_mass, conv_sink_mass
     real(kind=r_def)                          :: ls_rain_mass, ls_snow_mass
+    character(len=32)                         :: fmt_value
     real(kind=r_def)                          :: conv_rain_mass, conv_snow_mass
     integer(kind=i_def)                       :: mesh
     integer(tik)                              :: id
@@ -137,17 +138,18 @@ contains
                 )
 
     mp_sink_mass = ls_rain_mass + ls_snow_mass
+    write( fmt_value, '(A,I0,A)' ) '(A,E32.', precision(1.0_r_def) + 3, ')'
     conv_sink_mass = conv_rain_mass + conv_snow_mass
 
-    write( log_scratch_space, '(A, E32.12)' ) &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: boundary layer moisture flux in ', bl_source_mass
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
 
-    write( log_scratch_space, '(A, E32.12)' ) &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: microphysics moisture flux out ', mp_sink_mass
     call log_event( log_scratch_space, LOG_LEVEL_INFO )
 
-    write( log_scratch_space, '(A, E32.12)' ) &
+    write( log_scratch_space, fmt_value ) &
           'Conservation: convective moisture flux out ', conv_sink_mass
 
     call log_event( log_scratch_space, LOG_LEVEL_INFO )

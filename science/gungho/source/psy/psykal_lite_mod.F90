@@ -795,4 +795,37 @@ map_adspc2_source_field(:,cell), ndf_adspc3_source_mask, &
     !
   end subroutine invoke_prolong_multidata_linear_kernel_type
 
+  !> @brief TEMPORARY DIAGNOSTIC: sum of an r_def field, accumulated and
+  !!        globally reduced in double precision
+  !> @details Equivalent to the sum_X built-in, but the local accumulation and
+  !!         the MPI reduction use r_double regardless of r_def. Used to
+  !!         measure the error of single-precision sums.
+  !> @param[out] total  Global sum of the field over owned dofs
+  !> @param[in]  field  Field to sum
+  subroutine invoke_sum_X_rdouble(total, field)
+
+    use scalar_real64_mod, only: scalar_real64_type
+
+    implicit none
+
+    real(kind=r_double), intent(out) :: total
+    type(field_type),    intent(in)  :: field
+
+    type(field_proxy_type)    :: field_proxy
+    type(scalar_real64_type)  :: global_sum
+    integer(kind=i_def)       :: df, loop_stop
+
+    field_proxy = field%get_proxy()
+    loop_stop = field_proxy%vspace%get_last_dof_owned()
+
+    total = 0.0_r_double
+    do df = 1, loop_stop
+      total = total + real(field_proxy%data(df), r_double)
+    end do
+
+    global_sum%value = total
+    total = global_sum%get_sum()
+
+  end subroutine invoke_sum_X_rdouble
+
 end module psykal_lite_mod
