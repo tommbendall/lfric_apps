@@ -30,11 +30,9 @@ module compute_total_energy_alg_mod
   use log_mod,                       only: log_event,         &
                                            log_scratch_space, &
                                            LOG_LEVEL_DEBUG,   &
-                                           LOG_LEVEL_ERROR,   &
-                                           LOG_LEVEL_INFO
+                                           LOG_LEVEL_ERROR
   use physics_mappings_alg_mod,      only: map_physics_scalars
-  use psykal_lite_mod,               only: invoke_sum_X_rdouble,             &
-                                           invoke_column_integral_rdouble
+  use psykal_lite_mod,               only: invoke_sum_X_rdouble
   use dycore_constants_mod,          only: get_geopotential
   use mesh_mod,                      only: mesh_type
   use mr_indices_mod,                only: nummr, imr_cl, imr_ci, imr_r, imr_s
@@ -129,7 +127,6 @@ contains
     type( field_type )                    :: energy
 
     real( kind=r_def ) :: Lcf
-    real( kind=r_double ) :: total_energy_shadow
     real( kind=r_def ) :: area
     real( kind=r_def ) :: surface_geopotential
     integer(kind=i_def) :: nqp_h_exact, nqp_v_exact
@@ -242,16 +239,6 @@ contains
                                                         planet_radius ),                   &
                    inc_X_times_Y( tot_col_energy, dA ) )
       call invoke_sum_X_rdouble( total_energy, tot_col_energy )
-
-      ! TEMPORARY DIAGNOSTIC: the same column integral in double precision
-      call invoke_column_integral_rdouble( total_energy_shadow, energy_field, &
-                                           height_w3, height_wth,             &
-                                           planet_radius, dA )
-      write( log_scratch_space, '(A,2E32.18,E14.6)' )                         &
-        'CHECK column integral, total energy: r_def kernel, double = ',       &
-        total_energy, total_energy_shadow,                                    &
-        ( total_energy - total_energy_shadow ) / total_energy_shadow
-      call log_event( log_scratch_space, LOG_LEVEL_INFO )
 
       nullify( dA, height_w3, height_wth )
       nullify( theta_in_w3, u_in_w3, v_in_w3, w_in_w3 )

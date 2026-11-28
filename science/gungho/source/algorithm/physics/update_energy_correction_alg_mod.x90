@@ -18,9 +18,7 @@ module update_energy_correction_alg_mod
                                            LOG_LEVEL_DEBUG,   &
                                            LOG_LEVEL_INFO
   use mesh_mod,                      only: mesh_type
-  use psykal_lite_mod,               only: invoke_sum_X_rdouble,             &
-                                           invoke_shadow_flux_reset,          &
-                                           invoke_shadow_flux_total
+  use psykal_lite_mod,               only: invoke_sum_X_rdouble
   use sci_geometric_constants_mod,   only: get_da_msl_proj
 
   ! Configuration modules
@@ -68,7 +66,6 @@ contains
     real( kind=r_double ) :: energy_discrepancy
     real( kind=r_double ) :: net_energy_source
     real( kind=r_double ) :: dry_mass
-    real( kind=r_double ) :: shadow_source, field_source
 
     area = 4.0_r_double * acos( -1.0_r_double ) *                             &
            real( planet_radius, r_double ) ** 2_i_def
@@ -78,11 +75,6 @@ contains
     fs_2d => accumulated_fluxes%get_function_space()
     dA    => get_da_msl_proj(config, twod_mesh)
 
-
-    ! TEMPORARY DIAGNOSTIC: net source from the double-precision shadow
-    ! accumulation, and from the r_def field with double-precision arithmetic
-    call invoke_shadow_flux_total( shadow_source, field_source,               &
-                                   accumulated_fluxes, dt, dA )
 
     call invoke( inc_aX_times_Y(dt, accumulated_fluxes, dA) )
     call invoke_sum_X_rdouble( net_energy_source, accumulated_fluxes )
@@ -122,23 +114,7 @@ contains
     write(log_scratch_space, '(''surf_heat = '', e30.22)') surf_heat
     call log_event(log_scratch_space, LOG_LEVEL_INFO)
 
-    ! TEMPORARY DIAGNOSTIC: compare the net source with the shadow
-    ! Differences are given as a relative error and as a surface heat flux
-    write(log_scratch_space, '(A,3E32.18)')                                   &
-      'CHECK flux accumulation, net source: r_def path, r_def field in ' //   &
-      'double, double shadow = ', net_energy_source, field_source, shadow_source
-    call log_event(log_scratch_space, LOG_LEVEL_INFO)
-    write(log_scratch_space, '(A,4E14.6)')                                    &
-      'CHECK flux accumulation, (r_def path - shadow)/shadow, ' //            &
-      '(field - shadow)/shadow, same two as W/m2 = ',                         &
-      ( net_energy_source - shadow_source ) / shadow_source,                  &
-      ( field_source - shadow_source ) / shadow_source,                       &
-      ( net_energy_source - shadow_source ) / ( correction_period * area ),   &
-      ( field_source - shadow_source ) / ( correction_period * area )
-    call log_event(log_scratch_space, LOG_LEVEL_INFO)
-
     call invoke( setval_c(accumulated_fluxes, 0.0_r_def) )
-    call invoke_shadow_flux_reset()
 
     total_energy_previous = total_energy
 
