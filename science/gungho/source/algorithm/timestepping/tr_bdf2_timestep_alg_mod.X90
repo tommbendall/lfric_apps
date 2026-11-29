@@ -1167,7 +1167,8 @@ contains
       if (tr_bdf2_tr_physics) then
         ! The residual of the TR stage is needed for the predictors
         call rhs_alg(                                                          &
-            self%rhs_m, -gamma*dt, self%state_m, self%state_m, moist_dyn,      &
+            self%config, self%rhs_m, -gamma*dt, self%state_m, self%state_m,   &
+            moist_dyn,                                                        &
             compute_eos=.true., compute_rhs_t_d=.true., dlayer_rhs=dlayer_on,  &
             stepper=stepper_tr, model_clock=model_clock                        &
         )
