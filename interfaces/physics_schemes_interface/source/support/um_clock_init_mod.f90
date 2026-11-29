@@ -43,17 +43,23 @@ contains
   !!          the algorithm layer, outside any OpenMP region, and restore the
   !!          timestep of the model afterwards.
   !> @param[in] dt  The timestep length (s)
-  subroutine set_um_timestep( dt )
+  !> @param[in] recalc_mphys_constants  (Optional) Whether the microphysics
+  !!                                    constants are recalculated, default true
+  subroutine set_um_timestep( dt, recalc_mphys_constants )
 
     use timestep_mod, only: timestep, recip_timestep
     use mphys_constants_mod, only: l_calc_mp_const
 
     implicit none
 
-    real(r_def), intent(in) :: dt
+    real(r_def),       intent(in) :: dt
+    logical, optional, intent(in) :: recalc_mphys_constants
 
     timestep = real(dt, r_um)
     recip_timestep = 1.0_r_um / timestep
+    if ( present(recalc_mphys_constants) ) then
+      if ( .not. recalc_mphys_constants ) return
+    end if
     l_calc_mp_const = .true.
 
   end subroutine set_um_timestep

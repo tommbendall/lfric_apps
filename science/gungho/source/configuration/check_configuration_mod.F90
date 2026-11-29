@@ -166,7 +166,10 @@ contains
                                            inner_iterations_si,                &
                                            inner_iterations_tr,                &
                                            inner_iterations_bdf2,              &
-                                           tr_bdf2_bdf_physics
+                                           tr_bdf2_transport,                  &
+                                           tr_bdf2_transport_cheap,            &
+                                           tr_bdf2_bdf_physics,                &
+                                           tr_bdf2_tr_physics
     use base_mesh_config_mod,        only: geometry,                           &
                                            geometry_spherical,                 &
                                            geometry_planar,                    &
@@ -180,7 +183,9 @@ contains
     use damping_layer_config_mod,    only: dl_base,                            &
                                            dl_str
     use extrusion_config_mod,        only: domain_height, planet_radius
-    use mixed_solver_config_mod,     only: reference_reset_time
+    use mixed_solver_config_mod,     only: reference_reset_time,               &
+                                           si_tolerance
+    use convection_config_mod,       only: llcs_first_outer
     use helmholtz_solver_config_mod, only:                                     &
                             helmholtz_solver_preconditioner => preconditioner, &
                             preconditioner_tridiagonal
@@ -302,6 +307,13 @@ contains
             minval(inner_iterations_si)
           call log_event( log_scratch_space, LOG_LEVEL_ERROR )
         end if
+        if ( SIZE(si_tolerance) /= sum(inner_iterations_si) ) then
+          write( log_scratch_space, '(A,I4,A,I4)' ) 'Invalid Options: ' //     &
+            'si_tolerance has size ', SIZE(si_tolerance),                      &
+            ', but must have the same size as the sum of ' //                  &
+            'inner_iterations_si:', sum(inner_iterations_si)
+          call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+        end if
 
       else if ( method == method_tr_bdf2 ) then
         if ( outer_iterations < 1 ) then
@@ -335,6 +347,49 @@ contains
               'Invalid Choice: inner_iterations_bdf2 must be at least 1:',     &
               minval(inner_iterations_bdf2)
           call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+        end if
+        if ( SIZE(si_tolerance) /=                                             &
+             sum(inner_iterations_tr) + sum(inner_iterations_bdf2) ) then
+          write( log_scratch_space, '(A,I4,A,I4)' ) 'Invalid Options: ' //     &
+            'si_tolerance has size ', SIZE(si_tolerance),                      &
+            ', but must have the same size as the sum of ' //                  &
+            'inner_iterations_tr and inner_iterations_bdf2:',                  &
+            sum(inner_iterations_tr) + sum(inner_iterations_bdf2)
+          call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+        end if
+
+        if ( tr_bdf2_tr_physics ) then
+          if ( tr_bdf2_transport /= tr_bdf2_transport_cheap ) then
+            write( log_scratch_space, '(A)' )                                  &
+              'Invalid Options: tr_bdf2_tr_physics requires ' //               &
+              'cheap tr_bdf2_transport'
+            call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+          end if
+          if ( .not. solver_moisture_conservation ) then
+            write( log_scratch_space, '(A)' )                                  &
+              'Invalid Options: tr_bdf2_tr_physics requires ' //               &
+              'solver_moisture_conservation'
+            call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+          end if
+          if ( .not. use_physics .or. .not. use_wavedynamics .or.              &
+               moisture_formulation == moisture_formulation_dry ) then
+            write( log_scratch_space, '(A)' )                                  &
+              'Invalid Options: tr_bdf2_tr_physics requires physics, ' //      &
+              'wave dynamics and a moist formulation'
+            call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+          end if
+          if ( outer_iterations < 2 ) then
+            write( log_scratch_space, '(A)' )                                  &
+              'Invalid Options: tr_bdf2_tr_physics requires at least ' //      &
+              'two outer_iterations'
+            call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+          end if
+          if ( llcs_first_outer ) then
+            write( log_scratch_space, '(A)' )                                  &
+              'Invalid Options: tr_bdf2_tr_physics is not compatible ' //      &
+              'with llcs_first_outer'
+            call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+          end if
         end if
 
         if ( tr_bdf2_bdf_physics ) then
@@ -384,7 +439,16 @@ contains
         end if
       end if
 
-
+      ! Check the solver tolerances
+      if ( SIZE(si_tolerance) < 1 ) then
+        write( log_scratch_space, '(A)' )                                      &
+          'Invalid Options: si_tolerance must have at least one value'
+        call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+      else if ( minval(si_tolerance) < 0.0_r_def ) then
+        write( log_scratch_space, '(A,E16.8)' )                                &
+          'Invalid Choice: si_tolerance must not be negative:', minval(si_tolerance)
+        call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+      end if
 
       ! Check the transport namelist
       if ( geometry == geometry_spherical .and.  consistent_metric) then

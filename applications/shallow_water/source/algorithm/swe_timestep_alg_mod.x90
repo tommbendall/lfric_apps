@@ -288,7 +288,7 @@ contains
         allocate ( swe_mixed_solver, source =      &
           bicgstab_type( swe_mixed_operator,       &
                          swe_mixed_preconditioner, &
-                         si_tolerance,             &
+                         si_tolerance(1),             &
                          swe_mixed_solver_a_tol,   &
                          si_maximum_iterations,    &
                          si_monitor_convergence,   &
@@ -297,7 +297,7 @@ contains
         allocate ( swe_mixed_solver, source =                &
           conjugate_gradient_type( swe_mixed_operator,       &
                                    swe_mixed_preconditioner, &
-                                   si_tolerance,             &
+                                   si_tolerance(1),             &
                                    swe_mixed_solver_a_tol,   &
                                    si_maximum_iterations,    &
                                    si_monitor_convergence,   &
@@ -307,7 +307,7 @@ contains
           gmres_type( swe_mixed_operator,       &
                       swe_mixed_preconditioner, &
                       mixed_gcrk,               &
-                      si_tolerance,             &
+                      si_tolerance(1),             &
                       swe_mixed_solver_a_tol,   &
                       si_maximum_iterations,    &
                       si_monitor_convergence,   &
@@ -317,7 +317,7 @@ contains
           fgmres_type( swe_mixed_operator,       &
                        swe_mixed_preconditioner, &
                        mixed_gcrk,               &
-                       si_tolerance,             &
+                       si_tolerance(1),             &
                        swe_mixed_solver_a_tol,   &
                        si_maximum_iterations,    &
                        si_monitor_convergence,   &
@@ -327,7 +327,7 @@ contains
           gcr_type( swe_mixed_operator,       &
                     swe_mixed_preconditioner, &
                     mixed_gcrk,               &
-                    si_tolerance,             &
+                    si_tolerance(1),             &
                     swe_mixed_solver_a_tol,   &
                     si_maximum_iterations,    &
                     si_monitor_convergence,   &

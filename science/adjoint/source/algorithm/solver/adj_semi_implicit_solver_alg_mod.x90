@@ -270,7 +270,7 @@ contains
                    source = block_gcr_type( adj_mixed_operator_out,        &
                                             adj_mixed_preconditioner_in,   &
                                             mixed_gcrk,                    &
-                                            si_tolerance,                  &
+                                            si_tolerance(1),                  &
                                             mixed_solver_a_tol,            &
                                             si_maximum_iterations,         &
                                             si_monitor_convergence,        &

@@ -56,7 +56,8 @@ module semi_implicit_timestep_alg_mod
   use initialization_config_mod,  only: init_option,                 &
                                         init_option_checkpoint_dump, &
                                         lbc_option_um2lfric_file
-  use mixed_solver_config_mod,    only: guess_np1, reference_reset_time
+  use mixed_solver_config_mod,    only: guess_np1, reference_reset_time, &
+                                        si_tolerance
   use stochastic_physics_config_mod, only : use_spt, use_skeb, stph_spectral_dim
   use timestepping_config_mod,    only: alpha,                                 &
                                         outer_iterations, inner_iterations_si, &
@@ -725,6 +726,7 @@ contains
     type(operator_type), pointer :: mm_vel
 
     integer(kind=i_def) :: outer, inner, reference_reset_freq
+    integer(kind=i_def) :: tolerance_index
     real(kind=r_def)    :: varalpha, varbeta ! alpha, beta weight to use
                                              ! these may differ from input values
                                              ! during the spinup period
@@ -1122,6 +1124,11 @@ contains
             call moisture_conservation_alg(self%config, rho_star, mr, &
                                            'Before solve')
           end if
+          ! Index of the tolerance for this inner iteration
+          tolerance_index = inner
+          if (outer > 1) then
+            tolerance_index = tolerance_index + sum(inner_iterations_si(1:outer-1))
+          end if
           !--------------------------------------------------------------------
           ! Solve semi-implicit system: A*inc = rhs, and incement state by inc
           !--------------------------------------------------------------------
@@ -1130,7 +1137,8 @@ contains
                                               moist_dyn(gas_law),       &
                                               mr,                       &
                                               first_iteration=(inner==1), &
-                                              stepper=stepper_siqn )
+                                              stepper=stepper_siqn,       &
+                                              tolerance=si_tolerance(tolerance_index) )
 
           ! If not already done update factors for moist dynamics
           if ( .not. guess_np1 .and. self%use_moisture ) &
