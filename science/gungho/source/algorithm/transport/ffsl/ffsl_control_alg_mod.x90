@@ -34,6 +34,7 @@ module ffsl_control_alg_mod
                                               equation_form_conservative,      &
                                               equation_form_consistent
   use transport_metadata_mod,           only: transport_metadata_type
+  use wind_precomputations_alg_mod,     only: wind_precomputations_type
 
   ! Algorithms
   use end_of_transport_step_alg_mod,    only: end_of_advective_step_alg,       &
@@ -87,6 +88,7 @@ contains
     type(transport_counter_type),    pointer :: transport_counter
     type(transport_metadata_type),   pointer :: transport_metadata
     type(flux_precomputations_type), pointer :: flux_precomputations
+    type(wind_precomputations_type), pointer :: wind_precomputations
 
     ! Use pointers inside of this algorithm for field_n and field_np1
     ! which saves on a field copy
@@ -101,6 +103,7 @@ contains
     transport_counter => transport_controller%get_transport_counter()
     transport_metadata => transport_controller%get_transport_metadata()
     flux_precomputations => transport_controller%get_flux_precomputations()
+    wind_precomputations => transport_controller%get_wind_precomputations()
 
     function_space = field_n%which_function_space()
     enforce_min_value = transport_metadata%get_enforce_min_value()
@@ -226,13 +229,15 @@ contains
       ! increment, and may be adjusted to enforce min value or in blending zone
       call end_of_consistent_step_alg(                                         &
               field_np1, field_n, mass_flux, flux_precomputations,             &
-              transport_counter, transport_metadata, compute_field_np1=.false. &
+              wind_precomputations, transport_counter, transport_metadata,     &
+              compute_field_np1=.false.                                        &
       )
 
     case ( equation_form_advective )
       ! End of step: if necessary enforce min val and overwrite in blending zone
       call end_of_advective_step_alg(                                          &
-              field_np1, field_n, transport_counter, transport_metadata        &
+              field_np1, field_n, wind_precomputations,                        &
+              transport_counter, transport_metadata                            &
       )
 
     case default

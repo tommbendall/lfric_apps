@@ -57,6 +57,7 @@ contains
                                      si_outer_transport_none,       &
                                      vertical_sl_order_quintic,     &
                                      max_vert_cfl_calc_uniform,     &
+                                     fountain_buster_none,          &
                                      horizontal_monotone,           &
                                      vertical_monotone,             &
                                      vertical_monotone_order,       &
@@ -127,6 +128,8 @@ contains
       cap_density_predictor = 0.001_r_def,                 &
       max_vert_cfl_calc = max_vert_cfl_calc_uniform,       &
       reversible = (/ .false., .false., .false. /),        &
+      fountain_buster = fountain_buster_none,              &
+      fountain_buster_stag_factor=0.0_r_def,               &
       panel_edge_treatment = panel_edge_treatment_none,    &
       panel_edge_high_order = .false.,                     &
       special_edges_monotone = (/ 0, 0, 0 /)               &
@@ -170,6 +173,7 @@ contains
     logical(kind=l_def),           parameter :: enforce_min_value = .true.
     logical(kind=l_def),           parameter :: logspace = .true.
     logical(kind=l_def),           parameter :: reversible = .true.
+    logical(kind=l_def),           parameter :: fountain_buster = .false.
     integer(kind=i_def),           parameter :: ffsl_vertical_order = 2
     type(transport_metadata_type), pointer   :: metadata_ptr
     type(transport_metadata_type)            :: metadata
@@ -191,6 +195,7 @@ contains
                                        zero_min_value,                 &
                                        no_logspace,                    &
                                        reversible,                     &
+                                       fountain_buster,                &
                                        ffsl_splitting_swift,           &
                                        ffsl_vertical_order)
 
@@ -211,6 +216,7 @@ contains
                                        zero_min_value,                 &
                                        no_logspace,                    &
                                        reversible,                     &
+                                       fountain_buster,                &
                                        ffsl_splitting_swift,           &
                                        ffsl_vertical_order)
 
@@ -231,6 +237,7 @@ contains
                                        one_min_value,                  &
                                        logspace,                       &
                                        reversible,                     &
+                                       fountain_buster,                &
                                        ffsl_splitting_swift,           &
                                        ffsl_vertical_order)
 

@@ -119,6 +119,7 @@ module wind_precomputations_alg_mod
 
     contains
 
+    procedure, public  :: get_config
     procedure, public  :: get_local_mesh_id
     procedure, public  :: get_prime_extrusion_mesh_id
     procedure, public  :: is_initialised
@@ -126,6 +127,7 @@ module wind_precomputations_alg_mod
     procedure, public  :: get_wind
     procedure, public  :: get_wind_npdt
     procedure, public  :: get_number_mol_substeps
+    procedure, public  :: get_dt_substep
     procedure, public  :: get_dt_mol_substep
     procedure, public  :: get_vert_sl_coeff
     procedure, public  :: get_vert_sl_index
@@ -548,6 +550,17 @@ contains
     end select
 
   end function get_wind_npdt
+
+  function get_dt_substep(self) result(dt_substep)
+
+    implicit none
+
+    class(wind_precomputations_type), target, intent(in) :: self
+    real(kind=r_tran)                                    :: dt_substep
+
+    dt_substep = self%dt_substep
+
+  end function get_dt_substep
 
 ! ============================================================================ !
 ! GETTERS FOR MOL PRE-COMPUTATIONS
@@ -1683,5 +1696,16 @@ contains
     end if
 
   end function idx_from_mesh_id
+
+  function get_config(self) result (config)
+
+    implicit none
+    class(wind_precomputations_type), target, intent(inout) :: self
+
+    type(config_type), pointer :: config
+
+    config => self%config
+
+  end function get_config
 
 end module wind_precomputations_alg_mod

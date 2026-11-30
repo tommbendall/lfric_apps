@@ -36,6 +36,7 @@ contains
                                     si_outer_transport_none,       &
                                     vertical_sl_order_quintic,     &
                                     max_vert_cfl_calc_uniform,     &
+                                    fountain_buster_none,          &
                                     theta_variable_dry,            &
                                     substep_transport_off,         &
                                     min_val_method_iterative,      &
@@ -92,6 +93,8 @@ contains
                                  vertical_monotone_order = (/1/),                          &
                                  log_space = (/.false./),                                  &
                                  reversible = (/.false./),                                 &
+                                 fountain_buster = fountain_buster_none,                   &
+                                 fountain_buster_stag_factor = 0.0_r_def,                  &
                                  enforce_min_value = (/.false./),                          &
                                  min_value = (/0.0_r_def/),                                &
                                  ffsl_splitting = (/ 1 /),                                 &

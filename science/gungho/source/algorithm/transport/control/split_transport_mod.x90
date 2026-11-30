@@ -266,6 +266,7 @@ contains
   subroutine split_null_transport(field_np1, field_n, transport_controller)
 
     use flux_precomputations_alg_mod, only: flux_precomputations_type
+    use wind_precomputations_alg_mod, only: wind_precomputations_type
 
     implicit none
 
@@ -280,6 +281,7 @@ contains
     type(transport_counter_type),    pointer :: transport_counter
     type(transport_metadata_type),   pointer :: transport_metadata
     type(flux_precomputations_type), pointer :: flux_precomputations
+    type(wind_precomputations_type), pointer :: wind_precomputations
 
     transport_counter => transport_controller%get_transport_counter()
     transport_metadata => transport_controller%get_transport_metadata()
@@ -305,11 +307,12 @@ contains
       call calculate_null_flux(flux, field_np1, direction)
       call end_of_consistent_step_alg(                                         &
               field_np1, field_n, flux, flux_precomputations,                  &
-              transport_counter, transport_metadata                            &
+              wind_precomputations, transport_counter, transport_metadata      &
       )
     case ( equation_form_advective )
       call end_of_advective_step_alg(                                          &
-              field_np1, field_n, transport_counter, transport_metadata        &
+              field_np1, field_n, wind_precomputations,                        &
+              transport_counter, transport_metadata                            &
       )
     end select
 

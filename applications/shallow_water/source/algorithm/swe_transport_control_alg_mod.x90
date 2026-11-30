@@ -118,6 +118,7 @@ contains
                                                     min_value(i),               &
                                                     log_space(i),               &
                                                     reversible(i),              &
+                                                    .false.,                    &
                                                     ffsl_splitting(i),          &
                                                     ffsl_vertical_order(i) )
 

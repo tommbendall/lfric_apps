@@ -47,7 +47,7 @@ module ffsl_flux_xy_special_edge_kernel_mod
   !> The type declaration for the kernel. Contains the metadata needed by the PSy layer
   type, public, extends(kernel_type) :: ffsl_flux_xy_special_edge_kernel_type
     private
-    type(arg_type) :: meta_args(21) = (/                                       &
+    type(arg_type) :: meta_args(23) = (/                                       &
         arg_type(GH_FIELD,   GH_REAL,    GH_WRITE, ANY_DISCONTINUOUS_SPACE_2), & ! flux
         arg_type(GH_FIELD,   GH_REAL,    GH_READ,  W3, STENCIL(CROSS2D)),      & ! field_for_x
         arg_type(GH_FIELD,   GH_REAL,    GH_READ,  W3, STENCIL(CROSS2D)),      & ! dry_mass_for_x
@@ -55,6 +55,7 @@ module ffsl_flux_xy_special_edge_kernel_mod
         arg_type(GH_FIELD,   GH_REAL,    GH_READ,  W3, STENCIL(CROSS2D)),      & ! dry_mass_for_y
         arg_type(GH_FIELD,   GH_REAL,    GH_READ,  ANY_DISCONTINUOUS_SPACE_2), & ! dep_dist
         arg_type(GH_FIELD,   GH_REAL,    GH_READ,  ANY_DISCONTINUOUS_SPACE_2), & ! frac_dry_flux
+        arg_type(GH_FIELD,   GH_REAL,    GH_READ,  ANY_DISCONTINUOUS_SPACE_2), & ! stagnation
         arg_type(GH_FIELD,   GH_INTEGER, GH_READ,  ANY_DISCONTINUOUS_SPACE_4), & ! dep_lowest_k
         arg_type(GH_FIELD,   GH_INTEGER, GH_READ,  ANY_DISCONTINUOUS_SPACE_4), & ! dep_highest_k
         arg_type(GH_FIELD,   GH_REAL,    GH_READ,  ANY_DISCONTINUOUS_SPACE_1), & ! panel_id
@@ -69,6 +70,7 @@ module ffsl_flux_xy_special_edge_kernel_mod
         arg_type(GH_SCALAR, GH_INTEGER,  GH_READ),                             & ! monotone
         arg_type(GH_SCALAR, GH_INTEGER,  GH_READ),                             & ! edge_monotone
         arg_type(GH_SCALAR, GH_REAL,     GH_READ),                             & ! min_val
+        arg_type(GH_SCALAR, GH_LOGICAL,  GH_READ),                             & ! fountain_buster
         arg_type(GH_SCALAR, GH_INTEGER,  GH_READ),                             & ! ndep
         arg_type(GH_SCALAR, GH_REAL,     GH_READ)                              & ! dt
     /)
@@ -107,6 +109,7 @@ contains
   !> @param[in]     stencil_map_my      Map of DoFs in the stencil for y-mass
   !> @param[in]     dep_dist            Horizontal departure distances
   !> @param[in]     frac_dry_flux       Fractional part of the dry flux or wind
+  !> @param[in]     stagnation          Stagnation field for fountain buster
   !> @param[in]     dep_lowest_k        2D integer multidata W2H field, storing
   !!                                    the lowest model level to use in each
   !!                                    integer flux sum, for each column
@@ -139,6 +142,7 @@ contains
   !> @param[in]     edge_monotone       Monotone option for FFSL at panel edges
   !> @param[in]     min_val             Minimum value to enforce when using
   !!                                    quasi-monotone limiter
+  !> @param[in]     fountain_buster     Whether to apply fountain buster
   !> @param[in]     ndep                Number of multidata points for departure
   !!                                    index fields
   !> @param[in]     dt                  Time step
@@ -178,6 +182,7 @@ contains
                                              stencil_map_my,      &
                                              dep_dist,            &
                                              frac_dry_flux,       &
+                                             stagnation,          &
                                              dep_lowest_k,        &
                                              dep_highest_k,       &
                                              panel_id,            &
@@ -198,6 +203,7 @@ contains
                                              monotone,            &
                                              edge_monotone,       &
                                              min_val,             &
+                                             fountain_buster,     &
                                              ndep,                &
                                              dt,                  &
                                              ndf_w2h,             &
@@ -268,12 +274,14 @@ contains
     real(kind=r_tran),   intent(in)    :: dry_mass_for_y(undf_w3)
     real(kind=r_tran),   intent(in)    :: dep_dist(undf_w2h)
     real(kind=r_tran),   intent(in)    :: frac_dry_flux(undf_w2h)
+    real(kind=r_tran),   intent(in)    :: stagnation(undf_w2h)
     logical(kind=l_def), intent(in)    :: high_order_edges
     integer(kind=i_def), intent(in)    :: order
     integer(kind=i_def), intent(in)    :: monotone
     integer(kind=i_def), intent(in)    :: edge_monotone
     real(kind=r_tran),   intent(in)    :: min_val
     real(kind=r_tran),   intent(in)    :: dt
+    logical(kind=l_def), intent(in)    :: fountain_buster
     real(kind=r_def),    intent(in)    :: panel_id(undf_pid)
     integer(kind=i_def), intent(in)    :: panel_edge_dist_W(undf_pid)
     integer(kind=i_def), intent(in)    :: panel_edge_dist_E(undf_pid)
@@ -355,6 +363,7 @@ contains
                                          dry_mass_for_y,      &
                                          dep_dist,            &
                                          frac_dry_flux,       &
+                                         stagnation,          &
                                          dep_lowest_k,        &
                                          dep_highest_k,       &
                                          ipanel,              &
@@ -370,6 +379,7 @@ contains
                                          monotone,            &
                                          edge_monotone,       &
                                          min_val,             &
+                                         fountain_buster,     &
                                          ndep,                &
                                          dt,                  &
                                          ndf_w2h,             &
@@ -400,12 +410,14 @@ contains
                             dry_mass_for_x,      &
                             dep_dist,            &
                             frac_dry_flux,       &
+                            stagnation,          &
                             dep_lowest_k,        &
                             dep_highest_k,       &
                             face_selector_ew,    &
                             order,               &
                             monotone,            &
                             min_val,             &
+                            fountain_buster,     &
                             ndep,                &
                             dt,                  &
                             ndf_w2h,             &
@@ -443,6 +455,7 @@ contains
                                          dry_mass_for_x,      &
                                          dep_dist,            &
                                          frac_dry_flux,       &
+                                         stagnation,          &
                                          dep_lowest_k,        &
                                          dep_highest_k,       &
                                          ipanel,              &
@@ -460,6 +473,7 @@ contains
                                          monotone,            &
                                          edge_monotone,       &
                                          min_val,             &
+                                         fountain_buster,     &
                                          ndep,                &
                                          dt,                  &
                                          ndf_w2h,             &
@@ -490,12 +504,14 @@ contains
                             dry_mass_for_y,      &
                             dep_dist,            &
                             frac_dry_flux,       &
+                            stagnation,          &
                             dep_lowest_k,        &
                             dep_highest_k,       &
                             face_selector_ns,    &
                             order,               &
                             monotone,            &
                             min_val,             &
+                            fountain_buster,     &
                             ndep,                &
                             dt,                  &
                             ndf_w2h,             &
@@ -533,6 +549,7 @@ contains
                                            dry_mass_swapped,          &
                                            dep_dist,                  &
                                            frac_dry_flux,             &
+                                           stagnation,                &
                                            dep_lowest_k,              &
                                            dep_highest_k,             &
                                            ipanel,                    &
@@ -548,6 +565,7 @@ contains
                                            monotone,                  &
                                            edge_monotone,             &
                                            min_val,                   &
+                                           fountain_buster,           &
                                            ndep,                      &
                                            dt,                        &
                                            ndf_w2h,                   &
@@ -608,6 +626,7 @@ contains
     real(kind=r_tran),   intent(inout) :: flux(undf_w2h)
     real(kind=r_tran),   intent(in)    :: dep_dist(undf_w2h)
     real(kind=r_tran),   intent(in)    :: frac_dry_flux(undf_w2h)
+    real(kind=r_tran),   intent(in)    :: stagnation(undf_w2h)
     integer(kind=i_def), intent(in)    :: face_selector(undf_w3_2d)
     integer(kind=i_def), intent(in)    :: dep_lowest_k(undf_depk)
     integer(kind=i_def), intent(in)    :: dep_highest_k(undf_depk)
@@ -629,6 +648,7 @@ contains
     integer(kind=i_def), intent(in) :: edge_monotone
     real(kind=r_tran),   intent(in) :: min_val
     real(kind=r_tran),   intent(in) :: dt
+    logical(kind=l_def), intent(in) :: fountain_buster
     logical(kind=l_def), intent(in) :: x_direction
 
     ! Local arrays
@@ -1013,6 +1033,11 @@ contains
                 field_edge_left, field_edge_right, mono_option(1),             &
                 order+order_offset, nlayers                                    &
         )
+        if (fountain_buster) then
+          recon_field(:) = recon_field(:)                                      &
+            + stagnation(w2h_idx : w2h_idx+nlayers-1)                          &
+            * (field_local(:,1+order+order_offset) - recon_field(:))
+        end if
       else
         ! Need to perform monotonicity and reconstruction on each level, as
         ! the monotonicity options are different on different levels
@@ -1033,6 +1058,11 @@ contains
                   order+order_offset, 1                                        &
           )
         end do
+        if (fountain_buster) then
+          recon_field(:) = recon_field(:)                                      &
+            + stagnation(w2h_idx : w2h_idx+nlayers-1)                          &
+            * (field_local(:,1+order+order_offset) - recon_field(:))
+        end if
       end if
 
       ! ====================================================================== !

@@ -65,6 +65,8 @@ contains
                                             min_value,               &
                                             log_space,               &
                                             reversible,              &
+                                            fountain_buster,         &
+                                            fountain_buster_none,    &
                                             horizontal_monotone,     &
                                             vertical_monotone,       &
                                             vertical_monotone_order, &
@@ -78,6 +80,7 @@ contains
 
     integer(kind=i_def)           :: i
     type(transport_metadata_type) :: transport_metadata
+    logical(kind=l_def)           :: apply_fountain_buster
 
     integer(kind=i_def), allocatable :: local_mesh_ids(:)
     type(mesh_type),         pointer :: aerosol_mesh
@@ -98,6 +101,14 @@ contains
       call log_event(log_scratch_space, LOG_LEVEL_DEBUG)
 
       ! Set hardwired defaults based upon which field is being advected
+      apply_fountain_buster = .false.
+      if (fountain_buster /= fountain_buster_none) then
+        select case (trim(field_names(i)))
+        case ('potential_temperature', 'moisture', 'tracer', 'adv_tracer',     &
+              'con_tracer')
+          apply_fountain_buster = .true.
+        end select
+      end if
 
       transport_metadata = transport_metadata_type( field_names(i),             &
                                                     equation_form(i),           &
@@ -113,6 +124,7 @@ contains
                                                     real(min_value(i), r_tran), &
                                                     log_space(i),               &
                                                     reversible(i),              &
+                                                    apply_fountain_buster,      &
                                                     ffsl_splitting(i),          &
                                                     ffsl_vertical_order(i) )
 

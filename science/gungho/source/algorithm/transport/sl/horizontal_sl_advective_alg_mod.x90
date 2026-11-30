@@ -165,6 +165,8 @@ module horizontal_sl_advective_alg_mod
     step = transport_counter%get_split_step_of_substep_counter()
 
     reference_splitting = transport_controller%get_reference_splitting()
+    wind_precomputations => transport_controller%get_wind_precomputations()
+
     if (splitting == reference_splitting .and. share_stencil_extent .and. ffsl_unity_3d) then
       ffsl_precomputations => transport_controller%get_ffsl_precomputations()
       dep_dist_xy => ffsl_precomputations%get_dep_dist(                        &
@@ -174,7 +176,6 @@ module horizontal_sl_advective_alg_mod
           mesh_id, step, outer_step=.false., flux_calc=.false.                 &
       )
     else
-      wind_precomputations => transport_controller%get_wind_precomputations()
       dep_dist_xy => wind_precomputations%get_dep_dist_xy(                     &
           mesh_id, splitting, step, .false.                                    &
       )
@@ -301,7 +302,8 @@ module horizontal_sl_advective_alg_mod
 
     ! End of step: if necessary enforce min val and overwrite in blending zone
     call end_of_advective_step_alg(                                            &
-            field_np1, field_n, transport_counter, transport_metadata          &
+            field_np1, field_n, wind_precomputations,                          &
+            transport_counter, transport_metadata                              &
     )
 
     if ( LPROF ) call stop_timing( id, 'transport.sl_horizontal' )

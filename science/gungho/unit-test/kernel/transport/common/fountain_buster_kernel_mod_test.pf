@@ -1,0 +1,84 @@
+!-----------------------------------------------------------------------------
+! (c) Crown copyright 2026 Met Office. All rights reserved.
+! The file LICENCE, distributed with this code, contains details of the terms
+! under which the code may be used.
+!-----------------------------------------------------------------------------
+!> @brief Test the fountain buster calculation
+
+module fountain_buster_kernel_mod_test
+
+  use constants_mod, only : i_def, r_tran
+  use funit
+
+  implicit none
+
+  private
+
+  public :: test_all
+
+  @TestCase
+  type, public, extends(TestCase) :: fountain_buster_test_type
+    private
+  contains
+    procedure test_all
+  end type fountain_buster_test_type
+
+contains
+
+  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  @Test
+  subroutine test_all( this )
+
+    use fountain_buster_kernel_mod, only: fountain_buster_code
+
+    implicit none
+
+    class(fountain_buster_test_type), intent(inout) :: this
+
+    real(kind=r_tran), parameter :: tol = 1.0e-6_r_tran
+    real(kind=r_tran), parameter :: dt = 1.0_r_tran
+    real(kind=r_tran), parameter :: drop_off_factor = 0.5_r_tran
+
+    integer(kind=i_def), parameter :: nlayers = 1
+    integer(kind=i_def), parameter :: ndf_w2h = 4
+    integer(kind=i_def), parameter :: undf_w2h = 4
+    integer(kind=i_def), parameter :: ndf_w3 = 1
+    integer(kind=i_def), parameter :: undf_w3 = 5
+    integer(kind=i_def), parameter :: max_stencil_size = 1
+
+    integer(kind=i_def) :: stencil_sizes(4)
+    integer(kind=i_def) :: map_w2h(ndf_w2h)
+    integer(kind=i_def) :: map_w3(ndf_w3)
+    integer(kind=i_def) :: stencil_map(ndf_w3, max_stencil_size, 4)
+
+    real(kind=r_tran) :: increment(undf_w3)
+    real(kind=r_tran) :: field(undf_w3)
+    real(kind=r_tran) :: volume(undf_w3)
+    real(kind=r_tran) :: wind(undf_w2h)
+    real(kind=r_tran) :: answer(undf_w3)
+
+    map_w2h = [1, 2, 3, 4]
+    map_w3 = [1]
+    stencil_sizes = [1, 1, 1, 1]
+    stencil_map = RESHAPE([2, 3, 4, 5], SHAPE(stencil_map))
+
+    field = [10.0_r_tran, 11.0_r_tran, 12.0_r_tran, 14.0_r_tran, 16.0_r_tran]
+    volume = 2.0_r_tran
+    wind = [2.0_r_tran, -1.0_r_tran, -3.0_r_tran, 4.0_r_tran]
+    increment = 0.0_r_tran
+    answer = 0.0_r_tran
+    answer(1) = 23.0_r_tran / 6.0_r_tran
+
+    call fountain_buster_code(                                                 &
+        nlayers,                                                               &
+        increment, field, stencil_sizes, max_stencil_size, stencil_map,        &
+        wind, volume, dt, drop_off_factor,                                     &
+        ndf_w3, undf_w3, map_w3,                                               &
+        ndf_w2h, undf_w2h, map_w2h                                             &
+    )
+
+    @assertEqual(answer, increment, tol)
+
+  end subroutine test_all
+
+end module fountain_buster_kernel_mod_test
