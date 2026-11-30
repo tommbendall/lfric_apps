@@ -1576,6 +1576,7 @@ contains
     integer(kind=i_def)                :: mesh_idx, step_idx
     integer(kind=i_def)                :: step_of_substep
     integer(kind=i_def)                :: direction
+    integer(kind=tik)                  :: id
     real(kind=r_tran)                  :: stag_factor
     type(r_tran_field_type),   pointer :: stagnation
     type(r_tran_field_type),   pointer :: ref_flux
@@ -1590,7 +1591,7 @@ contains
       direction = get_splitting_direction(self%splitting, step_of_substep)
       ref_flux => self%get_ref_flux(mesh_id, step)
 
-      if ( subroutine_timers ) call timer('transport.flux_precomp')
+      if ( LPROF ) call start_timing( id, 'transport.flux_precomp' )
       w2_fs => ref_flux%get_function_space()
       call self%stagnation(mesh_idx, step_idx)%initialise(w2_fs)
       stag_factor = REAL(fountain_buster_stag_factor, r_tran)
@@ -1598,17 +1599,17 @@ contains
       select case (direction)
       case (direction_h)
         call invoke(                                                           &
-            setval_c(self%stagnation(mesh_idx, step_idx), 0.0_r_def),          &
+            setval_c(self%stagnation(mesh_idx, step_idx), 0.0_r_tran),         &
             stagnation_kernel_type(                                            &
                 self%stagnation(mesh_idx, step_idx), ref_flux, stag_factor     &
             )                                                                  &
         )
       case (direction_v)
         ! Fountain buster not applied for vertical transport
-        call invoke( setval_c(self%stagnation(mesh_idx, step_idx), 0.0_r_def) )
+        call invoke( setval_c(self%stagnation(mesh_idx, step_idx), 0.0_r_tran) )
       end select
 
-      if ( subroutine_timers ) call timer('transport.flux_precomp')
+      if ( LPROF ) call stop_timing( id, 'transport.flux_precomp' )
     end if
 
     stagnation => self%stagnation(mesh_idx, step_idx)

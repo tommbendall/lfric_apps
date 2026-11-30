@@ -119,6 +119,7 @@ module wind_precomputations_alg_mod
 
     contains
 
+    procedure, public  :: get_config
     procedure, public  :: get_local_mesh_id
     procedure, public  :: get_prime_extrusion_mesh_id
     procedure, public  :: is_initialised
@@ -1695,5 +1696,16 @@ contains
     end if
 
   end function idx_from_mesh_id
+
+  function get_config(self) result (config)
+
+    implicit none
+    class(wind_precomputations_type), target, intent(inout) :: self
+
+    type(config_type), pointer :: config
+
+    config => self%config
+
+  end function get_config
 
 end module wind_precomputations_alg_mod

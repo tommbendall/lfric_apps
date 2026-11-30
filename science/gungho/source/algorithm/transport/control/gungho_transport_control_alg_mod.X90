@@ -103,7 +103,7 @@ contains
       ! Set hardwired defaults based upon which field is being advected
       apply_fountain_buster = .false.
       if (fountain_buster /= fountain_buster_none) then
-        select case (trim(field_names(config)))
+        select case (trim(field_names(i)))
         case ('potential_temperature', 'moisture', 'tracer', 'adv_tracer',     &
               'con_tracer')
           apply_fountain_buster = .true.

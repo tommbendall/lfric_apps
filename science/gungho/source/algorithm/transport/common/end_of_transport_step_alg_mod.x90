@@ -137,6 +137,7 @@ contains
     integer(kind=i_def)                   :: mr_function_space
     integer(kind=i_def)                   :: stencil_extent
     logical(kind=l_def)                   :: do_overwrite
+    type(config_type),            pointer :: config
     type(r_tran_field_type)               :: mr_sh_w3_np1
     type(r_tran_field_type)               :: increment
     type(r_tran_field_type),      pointer :: field_start
@@ -163,13 +164,14 @@ contains
       dt = wind_precomputations%get_dt_substep()
       mr_function_space = field_np1%which_function_space()
       stencil_extent = 1
+      config => wind_precomputations%get_config()
 
       select case ( mr_function_space )
       case ( Wtheta )
         shifted_mesh => mesh_collection%get_mesh(prime_extrusion_mesh, SHIFTED)
         sh_w3_fs => function_space_collection%get_fs(shifted_mesh, 0, 0, W3)
         wind => wind_precomputations%get_wind(shifted_mesh%get_id(), direction_h)
-        detj_at_w3 => get_detj_at_w3_r_tran(shifted_mesh%get_id())
+        detj_at_w3 => get_detj_at_w3_r_tran(config, shifted_mesh)
         call mr_sh_w3_np1%initialise( sh_w3_fs )
         call increment%initialise( sh_w3_fs )
 
@@ -183,7 +185,7 @@ contains
         )
 
       case ( W3 )
-        detj_at_w3 => get_detj_at_w3_r_tran(prime_extrusion_mesh_id)
+        detj_at_w3 => get_detj_at_w3_r_tran(config, prime_extrusion_mesh)
         wind => wind_precomputations%get_wind(prime_extrusion_mesh_id, direction_h)
         call increment%initialise( field_np1%get_function_space() )
         call invoke(                                                           &
