@@ -118,6 +118,11 @@ contains
                                        wind_precomputations,                   &
                                        transport_counter, transport_metadata )
 
+    use sci_inject_sh_w3_to_wt_kernel_mod, &
+                                      only: inject_sh_w3_to_wt_kernel_type
+    use sci_inject_wt_to_sh_w3_kernel_mod, &
+                                      only: inject_wt_to_sh_w3_kernel_type
+
     implicit none
 
     ! Arguments
@@ -147,6 +152,7 @@ contains
     type(mesh_type),              pointer :: prime_extrusion_mesh
     type(mesh_type),              pointer :: shifted_mesh
     type(function_space_type),    pointer :: sh_w3_fs
+    real(kind=r_tran)                     :: fountain_buster_stag_factor_r_tran
 
     mesh => field_np1%get_mesh()
 
@@ -165,6 +171,7 @@ contains
       mr_function_space = field_np1%which_function_space()
       stencil_extent = 1
       config => wind_precomputations%get_config()
+      fountain_buster_stag_factor_r_tran = real(fountain_buster_stag_factor, r_tran)
 
       select case ( mr_function_space )
       case ( Wtheta )
@@ -175,14 +182,23 @@ contains
         call mr_sh_w3_np1%initialise( sh_w3_fs )
         call increment%initialise( sh_w3_fs )
 
+        if (transport_metadata%get_enforce_min_value()) then
+          call invoke( setval_X(mr_sh_w3_np1, field_np1) )
+        else
+          call invoke( inject_wt_to_sh_w3_kernel_type(mr_sh_w3_np1, field_np1) )
+        end if
         call invoke(                                                           &
-            setval_X(mr_sh_w3_np1, field_np1),                                 &
             fountain_buster_kernel_type(                                       &
                 increment, mr_sh_w3_np1, stencil_extent, wind, detj_at_w3,     &
-                dt, fountain_buster_stag_factor                                &
+                dt, fountain_buster_stag_factor_r_tran                         &
             ),                                                                 &
-            inc_X_plus_Y(field_np1, increment)                                 &
+            inc_X_plus_Y(mr_sh_w3_np1, increment)                              &
         )
+        if (transport_metadata%get_enforce_min_value()) then
+          call invoke( setval_X(field_np1, mr_sh_w3_np1) )
+        else
+          call invoke( inject_sh_w3_to_wt_kernel_type(field_np1, mr_sh_w3_np1) )
+        end if
 
       case ( W3 )
         detj_at_w3 => get_detj_at_w3_r_tran(config, prime_extrusion_mesh)
@@ -191,7 +207,7 @@ contains
         call invoke(                                                           &
             fountain_buster_kernel_type(                                       &
                 increment, field_np1, stencil_extent, wind, detj_at_w3,        &
-                dt, fountain_buster_stag_factor                                &
+                dt, fountain_buster_stag_factor_r_tran                         &
             ),                                                                 &
             inc_X_plus_Y(field_np1, increment)                                 &
         )
@@ -801,17 +817,41 @@ contains
       stencil_extent = 1
       select case ( mr_function_space )
       case ( Wtheta )
+        if (.not. to_compute_field_np1) then
+          shifted_mesh => mesh_collection%get_mesh(                            &
+              prime_extrusion_mesh, SHIFTED )
+          sh_w3_fs => function_space_collection%get_fs(                        &
+              shifted_mesh, 0, 0, W3 )
+          detj_at_w3 => get_detj_at_w3_r_tran(config, shifted_mesh)
+          call mr_sh_w3_np1%initialise(sh_w3_fs)
+          call increment%initialise(sh_w3_fs)
+        end if
         wind => wind_precomputations%get_wind(shifted_mesh%get_id(), direction_h)
+        if (enforce_min_value) then
+          call invoke( setval_X(mr_sh_w3_np1, field_np1) )
+        else
+          call invoke( inject_wt_to_sh_w3_kernel_type(mr_sh_w3_np1, field_np1) )
+        end if
         call invoke(                                                           &
-            setval_X(mr_sh_w3_np1, field_np1),                                 &
             fountain_buster_kernel_type(                                       &
                 increment, mr_sh_w3_np1, stencil_extent, wind, detj_at_w3,     &
                 dt, fountain_buster_stag_factor                                &
             ),                                                                 &
-            inc_X_plus_Y(field_np1, increment)                                 &
+            inc_X_plus_Y(mr_sh_w3_np1, increment)                              &
         )
+        if (enforce_min_value) then
+          call invoke( setval_X(field_np1, mr_sh_w3_np1) )
+        else
+          call invoke( inject_sh_w3_to_wt_kernel_type(field_np1, mr_sh_w3_np1) )
+        end if
 
       case ( W3 )
+        if (.not. to_compute_field_np1) then
+          w3_fs => function_space_collection%get_fs(                           &
+              prime_extrusion_mesh, 0, 0, W3 )
+          detj_at_w3 => get_detj_at_w3_r_tran(config, prime_extrusion_mesh)
+          call increment%initialise(w3_fs)
+        end if
         wind => wind_precomputations%get_wind(prime_extrusion_mesh_id, direction_h)
         call invoke(                                                           &
             fountain_buster_kernel_type(                                       &
