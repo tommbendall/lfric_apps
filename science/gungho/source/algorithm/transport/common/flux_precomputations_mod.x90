@@ -121,6 +121,7 @@ module flux_precomputations_alg_mod
     ! Departure distances / fractional fluxes and stencil extents
     type(r_tran_field_type),  allocatable :: dep_dist(:,:)
     type(r_tran_field_type),  allocatable :: frac_flux(:,:)
+    type(r_tran_field_type),  allocatable :: stagnation(:,:)
     type(integer_field_type), allocatable :: dep_lowest_k(:,:)
     type(integer_field_type), allocatable :: dep_highest_k(:,:)
 
@@ -161,6 +162,7 @@ module flux_precomputations_alg_mod
     procedure, public  :: get_ref_flux
     procedure, public  :: get_dep_dist
     procedure, public  :: get_frac_flux
+    procedure, public  :: get_stagnation
     procedure, public  :: get_dep_stencil_extent
     procedure, public  :: get_dep_lowest_k
     procedure, public  :: get_dep_highest_k
@@ -363,6 +365,7 @@ contains
     allocate( self%ref_flux( num_meshes, num_steps ) )
     allocate( self%dep_dist( num_meshes, num_steps ) )
     allocate( self%frac_flux( num_meshes, num_steps ) )
+    allocate( self%stagnation( num_meshes, num_steps ) )
     allocate( self%dep_lowest_k( num_meshes, num_steps ) )
     allocate( self%dep_highest_k( num_meshes, num_steps ) )
 
@@ -593,6 +596,7 @@ contains
     if ( allocated( self%ref_flux ) )        deallocate( self%ref_flux )
     if ( allocated( self%dep_dist ) )        deallocate( self%dep_dist )
     if ( allocated( self%frac_flux ) )       deallocate( self%frac_flux )
+    if ( allocated( self%stagnation ) )      deallocate( self%stagnation )
     if ( allocated( self%dep_lowest_k ) )    deallocate( self%dep_lowest_k )
     if ( allocated( self%dep_highest_k ) )   deallocate( self%dep_highest_k )
     if ( allocated( self%ref_field_x ) )     deallocate( self%ref_field_x )
@@ -1528,6 +1532,65 @@ contains
     end if
 
   end function get_frac_flux
+
+  !> @brief The stagnation field, used to blend a flux with a lower-order flux
+  !!        in regions of conversion through the fountain buster.
+  !> @param[in]  mesh_id    Identifier of the mesh to get the field for
+  !> @param[in]  step       Index of the split step (of whole transport step)
+  !> @return The stagnation field for the given mesh and step
+  function get_stagnation(self, mesh_id, step) result(stagnation)
+
+    use stagnation_kernel_mod, only: stagnation_kernel_type
+    use transport_config_mod,  only: fountain_buster_stag_factor
+
+    implicit none
+
+    class(flux_precomputations_type), target, intent(inout) :: self
+    integer(kind=i_def),                      intent(in)    :: mesh_id
+    integer(kind=i_def),                      intent(in)    :: step
+
+    ! Internal variables
+    integer(kind=i_def)                :: mesh_idx, step_idx
+    integer(kind=i_def)                :: step_of_substep
+    integer(kind=i_def)                :: direction
+    real(kind=r_tran)                  :: stag_factor
+    type(r_tran_field_type),   pointer :: stagnation
+    type(r_tran_field_type),   pointer :: ref_flux
+    type(function_space_type), pointer :: w2_fs
+
+    ! If substepping, step can exceed num_steps, so take that into account here
+    step_idx = MOD(step - 1, self%num_steps) + 1
+    mesh_idx = self%idx_from_mesh_id(mesh_id)
+
+    if (.not. self%stagnation(mesh_idx, step_idx)%is_initialised()) then
+      step_of_substep = MOD(step - 1, get_num_split_steps(self%splitting)) + 1
+      direction = get_splitting_direction(self%splitting, step_of_substep)
+      ref_flux => self%get_ref_flux(mesh_id, step)
+
+      if ( subroutine_timers ) call timer('transport.flux_precomp')
+      w2_fs => ref_flux%get_function_space()
+      call self%stagnation(mesh_idx, step_idx)%initialise(w2_fs)
+      stag_factor = REAL(fountain_buster_stag_factor, r_tran)
+
+      select case (direction)
+      case (direction_h)
+        call invoke(                                                           &
+            setval_c(self%stagnation(mesh_idx, step_idx), 0.0_r_def),          &
+            stagnation_kernel_type(                                            &
+                self%stagnation(mesh_idx, step_idx), ref_flux, stag_factor     &
+            )                                                                  &
+        )
+      case (direction_v)
+        ! Fountain buster not applied for vertical transport
+        call invoke( setval_c(self%stagnation(mesh_idx, step_idx), 0.0_r_def) )
+      end select
+
+      if ( subroutine_timers ) call timer('transport.flux_precomp')
+    end if
+
+    stagnation => self%stagnation(mesh_idx, step_idx)
+
+  end function get_stagnation
 
   !> @brief Returns the indices of the lowest k-levels for each column when
   !!        iterating over the integer parts of departure distances

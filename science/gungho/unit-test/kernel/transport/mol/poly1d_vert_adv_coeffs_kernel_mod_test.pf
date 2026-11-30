@@ -39,6 +39,7 @@ contains
                                      si_outer_transport_none,       &
                                      vertical_sl_order_quintic,     &
                                      max_vert_cfl_calc_uniform,     &
+                                     fountain_buster_none,          &
                                      substep_transport_off,         &
                                      theta_variable_dry,            &
                                      min_val_method_iterative,      &
@@ -98,6 +99,8 @@ contains
                                  min_value = (/0.0_r_def/),                                &
                                  max_vert_cfl_calc = max_vert_cfl_calc_uniform,            &
                                  reversible = (/.false./),                                 &
+                                 fountain_buster = fountain_buster_none,                   &
+                                 fountain_buster_stag_factor=0.0_r_def,                    &
                                  transport_ageofair=.false.,                               &
                                  ageofair_reset_level = 10,                                &
                                  panel_edge_treatment=panel_edge_treatment_none,           &

@@ -119,6 +119,7 @@ module wind_precomputations_alg_mod
     procedure, public  :: get_wind
     procedure, public  :: get_wind_npdt
     procedure, public  :: get_number_mol_substeps
+    procedure, public  :: get_dt_substep
     procedure, public  :: get_dt_mol_substep
     procedure, public  :: get_vert_sl_coeff
     procedure, public  :: get_vert_sl_index
@@ -530,6 +531,17 @@ contains
     end select
 
   end function get_wind_npdt
+
+  function get_dt_substep(self) result(dt_substep)
+
+    implicit none
+
+    class(wind_precomputations_type), target, intent(in) :: self
+    real(kind=r_tran)                                    :: dt_substep
+
+    dt_substep = self%dt_substep
+
+  end function get_dt_substep
 
 ! ============================================================================ !
 ! GETTERS FOR MOL PRE-COMPUTATIONS

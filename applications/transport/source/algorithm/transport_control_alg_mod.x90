@@ -158,6 +158,7 @@ contains
                                                     min_value(config),               &
                                                     log_space(config),               &
                                                     reversible(config),              &
+                                                    .false.,                         &
                                                     ffsl_splitting(config),          &
                                                     ffsl_vertical_order(config) )
 

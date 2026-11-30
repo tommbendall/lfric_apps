@@ -29,6 +29,7 @@ module end_of_transport_step_alg_mod
   use field_mod,                      only: field_type
   use sci_field_minmax_alg_mod,       only: log_field_minmax
   use flux_precomputations_alg_mod,   only: flux_precomputations_type
+  use fountain_buster_kernel_mod,     only: fountain_buster_kernel_type
   use fs_continuity_mod,              only: W3, Wtheta, W2, W2H, W2V
   use function_space_mod,             only: function_space_type
   use function_space_collection_mod,  only: function_space_collection
@@ -68,7 +69,11 @@ module end_of_transport_step_alg_mod
                                             operators,                         &
                                             operators_fem,                     &
                                             cheap_update,                      &
-                                            horizontal_method
+                                            horizontal_method,                 &
+                                            fountain_buster_mode =>            &
+                                                fountain_buster,               &
+                                            fountain_buster_advective,         &
+                                            fountain_buster_stag_factor
   use transport_constants_mod,        only: get_directional_im3_div_r_tran, &
                                             get_detj_at_w3_r_tran,          &
                                             get_element_order_h_transport,  &
@@ -80,6 +85,7 @@ module end_of_transport_step_alg_mod
                                             splitting_none,                    &
                                             splitting_strang_vhv
   use transport_metadata_mod,         only: transport_metadata_type
+  use wind_precomputations_alg_mod,   only: wind_precomputations_type
   use sci_field_minmax_alg_mod,       only: get_field_minmax
   use dg_matrix_vector_kernel_mod,    only: dg_matrix_vector_kernel_type
 
@@ -107,24 +113,38 @@ contains
   !> @param[in]     transport_counter  Object storing transport counters
   !> @param[in]     transport_metadata Contains the configuration options for
   !!                                   transporting the field
-  subroutine end_of_advective_step_alg(field_np1, field_in, transport_counter, &
-                                       transport_metadata)
+  subroutine end_of_advective_step_alg(field_np1, field_in,                    &
+                                       wind_precomputations,                   &
+                                       transport_counter, transport_metadata )
 
     implicit none
 
     ! Arguments
-    type(r_tran_field_type),       intent(inout) :: field_np1
-    type(r_tran_field_type),       intent(in)    :: field_in
-    type(transport_counter_type),  intent(in)    :: transport_counter
-    type(transport_metadata_type), intent(in)    :: transport_metadata
+    type(r_tran_field_type),         intent(inout) :: field_np1
+    type(r_tran_field_type),         intent(in)    :: field_in
+    type(transport_counter_type),    intent(in)    :: transport_counter
+    type(transport_metadata_type),   intent(in)    :: transport_metadata
+    type(wind_precomputations_type), intent(inout) :: wind_precomputations
 
     ! Internal variables
+    real(kind=r_tran)                     :: dt
     real(kind=r_tran)                     :: min_value
     logical(kind=l_def)                   :: final_split_step
+    logical(kind=l_def)                   :: fountain_buster
     type(mesh_type),              pointer :: mesh
     integer(kind=i_def)                   :: step
+    integer(kind=i_def)                   :: mr_function_space
+    integer(kind=i_def)                   :: stencil_extent
     logical(kind=l_def)                   :: do_overwrite
+    type(r_tran_field_type)               :: mr_sh_w3_np1
+    type(r_tran_field_type)               :: increment
     type(r_tran_field_type),      pointer :: field_start
+    type(r_tran_field_type),      pointer :: detj_at_w3
+    type(r_tran_field_type),      pointer :: wind
+    integer(kind=i_def)                   :: prime_extrusion_mesh_id
+    type(mesh_type),              pointer :: prime_extrusion_mesh
+    type(mesh_type),              pointer :: shifted_mesh
+    type(function_space_type),    pointer :: sh_w3_fs
 
     if ( subroutine_timers ) call timer('transport.end_of_transport')
 
@@ -133,6 +153,50 @@ contains
     ! Determine whether this is the final split step
     step = transport_counter%get_split_step_of_substep_counter()
     final_split_step = ( step == get_num_split_steps(transport_metadata%get_splitting()) )
+    fountain_buster = (                                                        &
+        transport_metadata%get_fountain_buster() .and.                         &
+        fountain_buster_mode == fountain_buster_advective                      &
+    )
+
+    if (fountain_buster .and. final_split_step) then
+      prime_extrusion_mesh => field_np1%get_mesh()
+      prime_extrusion_mesh_id = prime_extrusion_mesh%get_id()
+      dt = wind_precomputations%get_dt_substep()
+      mr_function_space = field_np1%which_function_space()
+      stencil_extent = 1
+
+      select case ( mr_function_space )
+      case ( Wtheta )
+        shifted_mesh => mesh_collection%get_mesh(prime_extrusion_mesh, SHIFTED)
+        sh_w3_fs => function_space_collection%get_fs(shifted_mesh, 0, 0, W3)
+        wind => wind_precomputations%get_wind(shifted_mesh%get_id(), direction_h)
+        detj_at_w3 => get_detj_at_w3_r_tran(shifted_mesh%get_id())
+        call mr_sh_w3_np1%initialise( sh_w3_fs )
+        call increment%initialise( sh_w3_fs )
+
+        call invoke(                                                           &
+            setval_X(mr_sh_w3_np1, field_np1),                                 &
+            fountain_buster_kernel_type(                                       &
+                increment, mr_sh_w3_np1, stencil_extent, wind, detj_at_w3,     &
+                dt, fountain_buster_stag_factor                                &
+            ),                                                                 &
+            inc_X_plus_Y(field_np1, increment)                                 &
+        )
+
+      case ( W3 )
+        detj_at_w3 => get_detj_at_w3_r_tran(prime_extrusion_mesh_id)
+        wind => wind_precomputations%get_wind(prime_extrusion_mesh_id, direction_h)
+        call increment%initialise( field_np1%get_function_space() )
+        call invoke(                                                           &
+            fountain_buster_kernel_type(                                       &
+                increment, field_np1, stencil_extent, wind, detj_at_w3,        &
+                dt, fountain_buster_stag_factor                                &
+            ),                                                                 &
+            inc_X_plus_Y(field_np1, increment)                                 &
+        )
+      end select
+    end if
+
 
     ! Enforce a min value if required
     if ( final_split_step .and. transport_metadata%get_enforce_min_value() ) then
@@ -423,6 +487,7 @@ contains
   !!                                     computed but only on the final step
   subroutine end_of_consistent_step_alg(field_np1, field_in, flux,             &
                                         flux_precomputations,                  &
+                                        wind_precomputations,                  &
                                         transport_counter, transport_metadata, &
                                         compute_field_np1)
 
@@ -444,6 +509,7 @@ contains
     type(r_tran_field_type),         intent(in)    :: field_in
     type(r_tran_field_type),         intent(in)    :: flux
     type(flux_precomputations_type), intent(inout) :: flux_precomputations
+    type(wind_precomputations_type), intent(inout) :: wind_precomputations
     type(transport_counter_type),    intent(inout) :: transport_counter
     type(transport_metadata_type),   intent(in)    :: transport_metadata
     logical(kind=l_def), optional,   intent(in)    :: compute_field_np1
@@ -456,6 +522,7 @@ contains
     integer(kind=i_def)                   :: num_limiting_steps
     integer(kind=i_def)                   :: mr_function_space
     integer(kind=i_def)                   :: flux_function_space
+    integer(kind=i_def)                   :: stencil_extent
     type(mesh_type),              pointer :: prime_extrusion_mesh
     type(mesh_type),              pointer :: shifted_mesh
     type(r_tran_field_type)               :: increment
@@ -466,6 +533,7 @@ contains
     type(r_tran_field_type),      pointer :: rho_d_start
     type(r_tran_field_type),      pointer :: rho_d_np1
     type(r_tran_field_type),      pointer :: detj_at_w3
+    type(r_tran_field_type),      pointer :: wind
     type(field_type),             pointer :: height_wt
     type(field_type),             pointer :: rmultiplicity_shifted
     type(integer_field_type),     pointer :: face_selector_ew
@@ -485,8 +553,9 @@ contains
     logical(kind=l_def)                   :: final_split_step
     logical(kind=l_def)                   :: logspace
     logical(kind=l_def)                   :: do_overwrite
+    logical(kind=l_def)                   :: fountain_buster
     real(kind=r_tran)                     :: min_value
-    real(kind=r_tran)                     :: adv_dt
+    real(kind=r_tran)                     :: adv_dt, dt
     real(kind=r_tran)                     :: acceptable_min
     real(kind=r_tran)                     :: field_min, field_max
     logical(kind=l_def)                   :: to_compute_field_np1
@@ -497,6 +566,10 @@ contains
     prime_extrusion_mesh => field_np1%get_mesh()
     prime_extrusion_mesh_id = prime_extrusion_mesh%get_id()
     enforce_min_value = transport_metadata%get_enforce_min_value()
+    fountain_buster = (                                                        &
+        transport_metadata%get_fountain_buster() .and.                         &
+        fountain_buster_mode == fountain_buster_advective                      &
+    )
     mr_function_space = field_np1%which_function_space()
     flux_function_space = flux%which_function_space()
     mr_start => transport_counter%get_field_n()
@@ -722,6 +795,33 @@ contains
         call log_event('Function space for consistent transport not implemented', LOG_LEVEL_ERROR)
       end select
 
+    end if
+
+    if (fountain_buster .and. final_split_step) then
+      dt = wind_precomputations%get_dt_substep()
+      stencil_extent = 1
+      select case ( mr_function_space )
+      case ( Wtheta )
+        wind => wind_precomputations%get_wind(shifted_mesh%get_id(), direction_h)
+        call invoke(                                                           &
+            setval_X(mr_sh_w3_np1, field_np1),                                 &
+            fountain_buster_kernel_type(                                       &
+                increment, mr_sh_w3_np1, stencil_extent, wind, detj_at_w3,     &
+                dt, fountain_buster_stag_factor                                &
+            ),                                                                 &
+            inc_X_plus_Y(field_np1, increment)                                 &
+        )
+
+      case ( W3 )
+        wind => wind_precomputations%get_wind(prime_extrusion_mesh_id, direction_h)
+        call invoke(                                                           &
+            fountain_buster_kernel_type(                                       &
+                increment, field_np1, stencil_extent, wind, detj_at_w3,        &
+                dt, fountain_buster_stag_factor                                &
+            ),                                                                 &
+            inc_X_plus_Y(field_np1, increment)                                 &
+        )
+      end select
     end if
 
     ! Clip at end, which will also catch negative values from extrapolation at

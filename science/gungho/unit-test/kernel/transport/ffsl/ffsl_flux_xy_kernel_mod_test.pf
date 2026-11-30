@@ -7,7 +7,7 @@
 
 module ffsl_flux_xy_kernel_mod_test
 
-  use constants_mod, only : i_def, r_tran
+  use constants_mod, only : i_def, r_tran, l_def
   use funit
 
   implicit none
@@ -45,6 +45,7 @@ contains
     integer(kind=i_def), parameter :: ndf_depk = 4
     integer(kind=i_def), parameter :: ndep_half = (ndep - 1) / 2
     integer(kind=i_def), parameter :: undf_depk = ndf_depk*ndep
+    logical(kind=l_def), parameter :: fountain_buster = .false.
 
     integer(kind=i_def), dimension(ndf_w3)               :: map_w3
     integer(kind=i_def), dimension(ndf_w3_2d)            :: map_w3_2d
@@ -60,6 +61,7 @@ contains
     real(kind=r_tran),   dimension(undf_w3)    :: dry_mass_for_x
     real(kind=r_tran),   dimension(undf_w3)    :: dry_mass_for_y
     real(kind=r_tran),   dimension(undf_w2)    :: frac_dry_flux
+    real(kind=r_tran),   dimension(undf_w2)    :: stagnation
     integer(kind=i_def), dimension(undf_w3_2d) :: face_selector_ew
     integer(kind=i_def), dimension(undf_w3_2d) :: face_selector_ns
     integer(kind=i_def), dimension(undf_depk)  :: dep_lowest_k
@@ -133,6 +135,7 @@ contains
                             stencil_map,      &
                             dep_pts,          &
                             frac_dry_flux,    &
+                            stagnation,       &
                             dep_lowest_k,     &
                             dep_highest_k,    &
                             face_selector_ew, &
@@ -140,6 +143,7 @@ contains
                             order,            &
                             monotone,         &
                             min_val,          &
+                            fountain_buster,  &
                             ndep,             &
                             dt,               &
                             ndf_w2,           &
@@ -199,6 +203,7 @@ contains
                             stencil_map,      &
                             dep_pts,          &
                             frac_dry_flux,    &
+                            stagnation,       &
                             dep_lowest_k,     &
                             dep_highest_k,    &
                             face_selector_ew, &
@@ -206,6 +211,7 @@ contains
                             order,            &
                             monotone,         &
                             min_val,          &
+                            fountain_buster,  &
                             ndep,             &
                             dt,               &
                             ndf_w2,           &
@@ -259,6 +265,7 @@ contains
                             stencil_map,      &
                             dep_pts,          &
                             frac_dry_flux,    &
+                            stagnation,       &
                             dep_lowest_k,     &
                             dep_highest_k,    &
                             face_selector_ew, &
@@ -266,6 +273,7 @@ contains
                             order,            &
                             monotone,         &
                             min_val,          &
+                            fountain_buster,  &
                             ndep,             &
                             dt,               &
                             ndf_w2,           &

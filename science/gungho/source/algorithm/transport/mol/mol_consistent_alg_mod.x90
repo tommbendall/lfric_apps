@@ -329,7 +329,7 @@ module mol_consistent_alg_mod
     ! increment, and may be adjusted to enforce min value or in blending zone
     call end_of_consistent_step_alg(                                           &
             mr_np1, mr_in, flux_X, flux_precomputations,                       &
-            transport_counter, transport_metadata                              &
+            wind_precomputations, transport_counter, transport_metadata        &
     )
 
     if ( allocated( rk_field ) ) deallocate( rk_field )

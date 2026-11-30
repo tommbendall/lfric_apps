@@ -184,7 +184,8 @@ contains
 
     ! End of step: if necessary enforce min val and overwrite in blending zone
     call end_of_advective_step_alg(                                            &
-            field_np1, field_n, transport_counter, transport_metadata          &
+            field_np1, field_n, wind_precomputations,                          &
+            transport_counter, transport_metadata                              &
     )
 
     if ( subroutine_timers ) call timer( 'transport.sl_vertical' )

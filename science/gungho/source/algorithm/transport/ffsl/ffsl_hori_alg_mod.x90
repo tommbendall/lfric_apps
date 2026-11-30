@@ -83,7 +83,10 @@ module ffsl_hori_alg_mod
                                           panel_edge_high_order,               &
                                           ffsl_inner_order,                    &
                                           ffsl_outer_order,                    &
-                                          ffsl_unity_3d
+                                          ffsl_unity_3d,                       &
+                                          fountain_buster_mode =>              &
+                                              fountain_buster,                 &
+                                          fountain_buster_integrated
 
   implicit none
 
@@ -302,6 +305,7 @@ contains
     type(r_tran_field_type),         pointer :: adv_one_x
     type(r_tran_field_type),         pointer :: adv_one_y
     type(r_tran_field_type),         pointer :: frac_wind
+    type(r_tran_field_type),         pointer :: stagnation
     integer(kind=i_def)                      :: dep_stencil_extent
 
     ! Fields and increments
@@ -334,6 +338,7 @@ contains
     integer(kind=i_def) :: order
     real(kind=r_tran)   :: min_val
     logical(kind=l_def) :: is_cubed_sphere
+    logical(kind=l_def) :: fountain_buster
 
     ! Get pre-computed objects and set pointers --------------------------------
     mesh_id = field_n%get_mesh_id()
@@ -386,13 +391,13 @@ contains
     dep_highest_k => wind_precomputations%get_dep_highest_k(                   &
         mesh_id, splitting, step, outer_step=.false.                           &
     )
+
+    ! Can't use fountain buster, so set stagnation field to frac flux
+    fountain_buster = .false.
+    stagnation => frac_wind
+
     face_selector_ew => get_face_selector_ew(mesh_id)
     face_selector_ns => get_face_selector_ns(mesh_id)
-
-    if (is_cubed_sphere) then
-      panel_id => get_panel_id(mesh_id)
-      panel_edge_dist => get_panel_edge_dist(mesh_id)
-    end if
 
     ! Function spaces
     w2h_fs => dep_dist%get_function_space()
@@ -447,7 +452,7 @@ contains
                                     detj_at_w3, dep_stencil_extent,            &
                                     field_ptr_copy, stencil_extent,            &
                                     detj_at_w3_copy, dep_stencil_extent,       &
-                                    dep_dist, frac_wind,                       &
+                                    dep_dist, frac_wind, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id,                                  &
                                     panel_edge_dist(1:2), stencil_extent,      &
@@ -456,7 +461,7 @@ contains
                                     panel_edge_high_order,                     &
                                     ffsl_inner_order, monotone,                &
                                     special_edges_monotone, min_val,           &
-                                    ndep, dt ) )
+                                    fountain_buster, ndep, dt ) )
     else if (is_cubed_sphere) then
       ! Sphere requires handling of panel edges --------------------------------
       call invoke( setval_c(flux, 0.0_r_tran),                                 &
@@ -466,12 +471,12 @@ contains
                                     detj_at_w3, dep_stencil_extent,            &
                                     field_ptr_copy, stencil_extent,            &
                                     detj_at_w3_copy, dep_stencil_extent,       &
-                                    dep_dist, frac_wind,                       &
+                                    dep_dist, frac_wind, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id, panel_edge_dist,                 &
                                     face_selector_ew, face_selector_ns,        &
                                     ffsl_inner_order, monotone, min_val,       &
-                                    ndep, dt ) )
+                                    fountain_buster, ndep, dt ) )
     else
       ! Not on the sphere ------------------------------------------------------
       call invoke( setval_c(flux, 0.0_r_tran),                                 &
@@ -481,11 +486,11 @@ contains
                                     detj_at_w3, dep_stencil_extent,            &
                                     field_ptr_copy, stencil_extent,            &
                                     detj_at_w3_copy, dep_stencil_extent,       &
-                                    dep_dist, frac_wind,                       &
+                                    dep_dist, frac_wind, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     face_selector_ew, face_selector_ns,        &
-                                    ffsl_inner_order, monotone,                &
-                                    min_val, ndep, dt ) )
+                                    ffsl_inner_order, monotone, min_val,       &
+                                    fountain_buster, ndep, dt ) )
     end if
 
     if ( subroutine_timers ) call timer('transport.ffsl_hori_sweeps')
@@ -547,6 +552,7 @@ contains
     type(mesh_type),                 pointer :: mesh
     type(r_tran_field_type),         pointer :: dep_dist
     type(r_tran_field_type),         pointer :: frac_flux
+    type(r_tran_field_type),         pointer :: stagnation
     type(r_tran_field_type),         pointer :: dry_mass_n
     type(r_tran_field_type),         pointer :: dry_mass_n_copy
     type(r_tran_field_type),         pointer :: dry_mass_x
@@ -594,6 +600,7 @@ contains
     real(kind=r_tran)   :: min_val
     logical(kind=l_def) :: enforce_minvalue
     logical(kind=l_def) :: is_cubed_sphere
+    logical(kind=l_def) :: fountain_buster
 
     ! Get pre-computed objects and set pointers --------------------------------
     mesh_id = field_x%get_mesh_id()
@@ -606,6 +613,10 @@ contains
     equation_form = transport_metadata%get_equation_form()
     splitting = transport_metadata%get_splitting()
     enforce_minvalue = transport_metadata%get_enforce_min_value()
+    fountain_buster = (                                                        &
+        transport_metadata%get_fountain_buster() .and.                         &
+        fountain_buster_mode == fountain_buster_integrated                     &
+    )
 
     if (transport_controller%get_cheap_update_step()) then
       order = 0
@@ -661,6 +672,12 @@ contains
       dep_highest_k => ffsl_precomputations%get_dep_highest_k(                 &
           mesh_id, step, outer_step=.false.                                    &
       )
+      if (fountain_buster) then
+        stagnation => ffsl_precomputations%get_stagnation(mesh_id, step)
+      else
+        ! Point stagnation field to frac flux to avoid accessing an unnecessary field
+        stagnation => frac_flux
+      end if
     else
       ! Reset unity for advective/conservative forms
       dry_mass_n => get_detj_at_w3_r_tran(mesh_id)
@@ -686,6 +703,9 @@ contains
       dep_highest_k => wind_precomputations%get_dep_highest_k(                 &
           mesh_id, splitting, step, outer_step=.false.                         &
       )
+      ! Can't use fountain buster, so set stagnation field to frac flux
+      fountain_buster = .false.
+      stagnation => frac_flux
     end if
 
     ! Function spaces
@@ -750,14 +770,14 @@ contains
                                     field_ptr_copy, stencil_extent,            &
                                     field_y_remapped, stencil_extent,          &
                                     dry_mass_n_copy, dep_stencil_extent,       &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id,                                  &
                                     panel_edge_dist(1:2), stencil_extent,      &
                                     panel_edge_dist(3:4), stencil_extent,      &
                                     face_selector_ew, face_selector_ns,        &
-                                    order, monotone,                           &
-                                    min_val, ndep, step_dt ) )
+                                    order, monotone, min_val,                  &
+                                    fountain_buster, ndep, step_dt ) )
     else if (panel_edge_treatment == panel_edge_treatment_special_edges) then
       ! Special edges ----------------------------------------------------------
       special_edges_monotone = transport_metadata%get_special_edges_monotone()
@@ -769,15 +789,15 @@ contains
                                     dry_mass_n, dep_stencil_extent,            &
                                     field_ptr_copy, stencil_extent,            &
                                     dry_mass_n_copy, dep_stencil_extent,       &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id,                                  &
                                     panel_edge_dist(1:2), stencil_extent,      &
                                     panel_edge_dist(3:4), stencil_extent,      &
                                     face_selector_ew, face_selector_ns,        &
                                     panel_edge_high_order, order,              &
-                                    monotone, special_edges_monotone,          &
-                                    min_val, ndep, step_dt ) )
+                                    monotone, special_edges_monotone, min_val, &
+                                    fountain_buster, ndep, step_dt ) )
     else if (is_cubed_sphere) then
       ! Sphere requires handling of panel edges --------------------------------
       call invoke( setval_c(flux, 0.0_r_tran),                                 &
@@ -787,12 +807,12 @@ contains
                                     dry_mass_n, dep_stencil_extent,            &
                                     field_ptr_copy, stencil_extent,            &
                                     dry_mass_n_copy, dep_stencil_extent,       &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id, panel_edge_dist,                 &
                                     face_selector_ew, face_selector_ns,        &
                                     order, monotone, min_val,                  &
-                                    ndep, step_dt ) )
+                                    fountain_buster, ndep, step_dt ) )
     else
       ! Not special edges ------------------------------------------------------
       call invoke( setval_c(flux, 0.0_r_tran),                                 &
@@ -802,11 +822,11 @@ contains
                                     dry_mass_n, dep_stencil_extent,            &
                                     field_ptr_copy, stencil_extent,            &
                                     dry_mass_n_copy, dep_stencil_extent,       &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     face_selector_ew, face_selector_ns,        &
                                     order, monotone, min_val,                  &
-                                    ndep, step_dt ) )
+                                    fountain_buster, ndep, step_dt ) )
 
     end if
 
@@ -897,6 +917,7 @@ contains
     type(r_tran_field_type),         pointer :: rho_d_n
     type(r_tran_field_type),         pointer :: rho_d_np1
     type(r_tran_field_type),         pointer :: frac_flux
+    type(r_tran_field_type),         pointer :: stagnation
     integer(kind=i_def)                      :: dep_stencil_extent
     type(integer_field_type),        pointer :: dep_lowest_k
     type(integer_field_type),        pointer :: dep_highest_k
@@ -928,6 +949,7 @@ contains
     integer(kind=i_def) :: equation_form
     integer(kind=i_def) :: splitting
     logical(kind=l_def) :: swift_splitting
+    logical(kind=l_def) :: fountain_buster
 
     ! Constants
     integer(kind=i_def) :: mesh_id, step
@@ -958,6 +980,10 @@ contains
                        == ffsl_splitting_swift)
     enforce_minvalue = transport_metadata%get_enforce_min_value()
     outer = swift_splitting
+    fountain_buster = (                                                        &
+        transport_metadata%get_fountain_buster() .and.                         &
+        fountain_buster_mode == fountain_buster_integrated                     &
+    )
 
     if (transport_controller%get_cheap_update_step()) then
       order = 0
@@ -1011,6 +1037,12 @@ contains
       frac_flux => ffsl_precomputations%get_frac_flux(mesh_id, step, outer)
       dep_lowest_k => ffsl_precomputations%get_dep_lowest_k(mesh_id, step, outer)
       dep_highest_k => ffsl_precomputations%get_dep_highest_k(mesh_id, step, outer)
+      if (fountain_buster) then
+        stagnation => ffsl_precomputations%get_stagnation(mesh_id, step)
+      else
+        ! Point stagnation field to frac flux to avoid accessing an unnecessary field
+        stagnation => frac_flux
+      end if
     else
       ! Advective/conservative forms of equation use volume ("detj") of cells
       wind_precomputations => transport_controller%get_wind_precomputations()
@@ -1041,6 +1073,9 @@ contains
       dep_stencil_extent = wind_precomputations%get_dep_stencil_extent_xy(     &
           mesh_id, splitting, step, outer                                      &
       )
+      ! Can't use fountain buster, so set stagnation field to frac flux
+      fountain_buster = .false.
+      stagnation => frac_flux
     end if
 
     ! Function spaces
@@ -1118,14 +1153,14 @@ contains
                                     field_x_big_halo, stencil_extent,          &
                                     field_x_remapped, stencil_extent,          &
                                     dry_mass_x, dep_stencil_extent,            &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id,                                  &
                                     panel_edge_dist(1:2), stencil_extent,      &
                                     panel_edge_dist(3:4), stencil_extent,      &
                                     face_selector_ew, face_selector_ns,        &
-                                    order, monotone,                           &
-                                    min_val, ndep, dt ) )
+                                    order, monotone, min_val,                  &
+                                    fountain_buster, ndep, dt ) )
     else if (panel_edge_treatment == panel_edge_treatment_special_edges) then
       ! Special edge treatment ------------------------------------------------
       special_edges_monotone = transport_metadata%get_special_edges_monotone()
@@ -1137,15 +1172,15 @@ contains
                                     dry_mass_y, dep_stencil_extent,            &
                                     field_x_big_halo, stencil_extent,          &
                                     dry_mass_x, dep_stencil_extent,            &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id,                                  &
                                     panel_edge_dist(1:2), stencil_extent,      &
                                     panel_edge_dist(3:4), stencil_extent,      &
                                     face_selector_ew, face_selector_ns,        &
                                     panel_edge_high_order, order,              &
-                                    monotone, special_edges_monotone,          &
-                                    min_val, ndep, dt ) )
+                                    monotone, special_edges_monotone, min_val, &
+                                    fountain_buster, ndep, dt ) )
     else if (is_cubed_sphere) then
       ! Sphere requires handling of panel edges --------------------------------
       call invoke( setval_c(flux, 0.0_r_tran),                                 &
@@ -1155,12 +1190,12 @@ contains
                                     dry_mass_y, dep_stencil_extent,            &
                                     field_x_big_halo, stencil_extent,          &
                                     dry_mass_x, dep_stencil_extent,            &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     panel_id, panel_edge_dist,                 &
                                     face_selector_ew, face_selector_ns,        &
                                     order, monotone, min_val,                  &
-                                    ndep, dt ) )
+                                    fountain_buster, ndep, dt ) )
     else
       ! Not on the sphere ------------------------------------------------------
       call invoke( setval_c(flux, 0.0_r_tran),                                 &
@@ -1170,12 +1205,12 @@ contains
                                     dry_mass_y, dep_stencil_extent,            &
                                     field_x_big_halo, stencil_extent,          &
                                     dry_mass_x, dep_stencil_extent,            &
-                                    dep_dist, frac_flux,                       &
+                                    dep_dist, frac_flux, stagnation,           &
                                     dep_lowest_k, dep_highest_k,               &
                                     face_selector_ew,                          &
                                     face_selector_ns, order,                   &
                                     monotone, min_val,                         &
-                                    ndep, dt ) )
+                                    fountain_buster, ndep, dt ) )
 
     end if
 

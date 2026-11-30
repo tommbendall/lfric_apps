@@ -33,6 +33,7 @@ module transport_metadata_mod
     real(kind=r_tran)      :: min_value          ! the min value to be enforced
     logical(kind=l_def)    :: log_space ! Do interpolation in log space
     logical(kind=l_def)    :: reversible ! Use a reversible transport scheme
+    logical(kind=l_def)    :: fountain_buster ! Use the fountain buster for horizontal transport
     integer(kind=i_def)    :: ffsl_splitting ! Which FFSL splitting to use
     integer(kind=i_def)    :: ffsl_vertical_order ! Which FFSL order to use for vertical reconstructions
 
@@ -62,6 +63,7 @@ module transport_metadata_mod
     procedure, public :: get_special_edges_monotone
     procedure, public :: get_monotone_order
     procedure, public :: get_reversible
+    procedure, public :: get_fountain_buster
     procedure, public :: get_ffsl_splitting
     procedure, public :: get_ffsl_vertical_order
     procedure, public :: update_metadata
@@ -90,6 +92,7 @@ contains
                                             min_value,                       &
                                             log_space,                       &
                                             reversible,                      &
+                                            fountain_buster,                 &
                                             ffsl_splitting,                  &
                                             ffsl_vertical_order)             &
                                             result(self)
@@ -112,6 +115,7 @@ contains
     real(kind=r_tran),      intent(in) :: min_value
     logical(kind=l_def),    intent(in) :: log_space
     logical(kind=l_def),    intent(in) :: reversible
+    logical(kind=l_def),    intent(in) :: fountain_buster
     integer(kind=i_def),    intent(in) :: ffsl_splitting
     integer(kind=i_def),    intent(in) :: ffsl_vertical_order
 
@@ -129,6 +133,7 @@ contains
     self%min_value               = min_value
     self%log_space               = log_space
     self%reversible              = reversible
+    self%fountain_buster         = fountain_buster
     self%ffsl_splitting          = ffsl_splitting
     self%ffsl_vertical_order     = ffsl_vertical_order
 
@@ -371,6 +376,20 @@ contains
     reversible = self%reversible
 
   end function get_reversible
+
+  !> @brief Get the fountain_buster option
+  !> @param[in] self     The transport_metadata object
+  !> @return             The fountain_buster switch
+  function get_fountain_buster(self) result(fountain_buster)
+
+    implicit none
+
+    class(transport_metadata_type), intent(in) :: self
+    logical(kind=l_def)                        :: fountain_buster
+
+    fountain_buster = self%fountain_buster
+
+  end function get_fountain_buster
 
   !> @brief Get the splitting to use for consistent FFSL tracer transport
   !> @param[in] self     The transport_metadata object
