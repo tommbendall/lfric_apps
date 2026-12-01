@@ -137,7 +137,7 @@ subroutine fountain_buster_code(                                               &
       face_sign(df)*upwind(:)*wind(b_idx:t_idx)/volume(w3_b_idx:w3_t_idx)      &
       * MIN(                                                                   &
           MAX(                                                                 &
-            1.0 - drop_off_factor*wind_centered(:,xy_idx) / safe_wind(:),      &
+            1.0_r_tran - drop_off_factor*wind_centered(:,xy_idx)/safe_wind(:), &
             0.0_r_tran),                                                       &
           1.0_r_tran                                                           &
       )
