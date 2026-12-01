@@ -573,6 +573,7 @@ contains
     real(kind=r_tran)                     :: adv_dt, dt
     real(kind=r_tran)                     :: acceptable_min
     real(kind=r_tran)                     :: field_min, field_max
+    real(kind=r_tran)                     :: fountain_buster_stag_factor_r_tran
     logical(kind=l_def)                   :: to_compute_field_np1
     integer(tik)                          :: id_iter
 
@@ -815,6 +816,7 @@ contains
     if (fountain_buster .and. final_split_step) then
       dt = wind_precomputations%get_dt_substep()
       stencil_extent = 1
+      fountain_buster_stag_factor_r_tran = real(fountain_buster_stag_factor, r_tran)
       select case ( mr_function_space )
       case ( Wtheta )
         if (.not. to_compute_field_np1) then
@@ -835,7 +837,7 @@ contains
         call invoke(                                                           &
             fountain_buster_kernel_type(                                       &
                 increment, mr_sh_w3_np1, stencil_extent, wind, detj_at_w3,     &
-                dt, fountain_buster_stag_factor                                &
+                dt, fountain_buster_stag_factor_r_tran                         &
             ),                                                                 &
             inc_X_plus_Y(mr_sh_w3_np1, increment)                              &
         )
@@ -856,7 +858,7 @@ contains
         call invoke(                                                           &
             fountain_buster_kernel_type(                                       &
                 increment, field_np1, stencil_extent, wind, detj_at_w3,        &
-                dt, fountain_buster_stag_factor                                &
+                dt, fountain_buster_stag_factor_r_tran                         &
             ),                                                                 &
             inc_X_plus_Y(field_np1, increment)                                 &
         )
