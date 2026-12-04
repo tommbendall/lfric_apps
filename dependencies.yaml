@@ -23,7 +23,7 @@ casim:
 
 jules:
     source: git@github.com:tommbendall/jules.git
-    ref: dea8226694fa246b0a6fdfd2eae5a88c9c6d925d
+    ref: tag3.2_moist_cp_pkg
 
 lfric_apps:
     source:
