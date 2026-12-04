@@ -98,8 +98,7 @@ contains
                         total_potential, total_internal,     &
                         total_moist_int
     real(kind=r_def) :: total_entropy_phys_dry, &
-                        total_entropy_dyn_dry,  &
-                        surface_geopotential
+                        total_entropy_dyn_dry
     real(kind=r_def) :: cvv_local, cl_local, ci_local, Rv_local
     type(mesh_type), pointer :: mesh => null()
     integer(tik)             :: id
@@ -120,11 +119,9 @@ contains
     w3_fs => function_space_collection%get_fs( mesh, element_order_h, &
                                                element_order_v, W3 )
 
-    geopotential => get_geopotential(mesh%get_id())
+    geopotential => get_geopotential(config, mesh)
     chi          => get_coordinates(mesh)
     panel_id     => get_panel_id(mesh)
-
-    surface_geopotential = planet_radius*gravity
 
     select case(gungho_cp)
     case(gungho_cp_none)
@@ -164,8 +161,7 @@ contains
                                                 potential, internal,      &
                                                 moist_int,                &
                                                 u, rho, exner, theta, mr, &
-                                                geopotential,             &
-                                                surface_geopotential, chi,&
+                                                geopotential, chi,        &
                                                 panel_id, cvd, cvv_local, &
                                                 cl_local, ci_local,       &
                                                 Rv_local, qr),            &
