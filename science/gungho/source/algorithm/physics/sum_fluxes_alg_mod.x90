@@ -9,6 +9,7 @@ module sum_fluxes_alg_mod
 
   use moisture_energy_flux_kernel_mod, only: moisture_energy_flux_kernel_type
   use sci_multi_extract_kernel_mod,    only: multi_extract_kernel_type
+  use config_mod,                      only: config_type
   use dycore_constants_mod,            only: get_geopotential
   use energy_correction_config_mod,    only: new_calculation, delta_T_liq
 
@@ -19,8 +20,9 @@ module sum_fluxes_alg_mod
 
 contains
 
-  subroutine sum_fluxes_alg( accumulated_fluxes, radiation_fields, turbulence_fields, &
-                             convection_fields, microphysics_fields,                   &
+  subroutine sum_fluxes_alg( config, accumulated_fluxes,                       &
+                             radiation_fields, turbulence_fields,              &
+                             convection_fields, microphysics_fields,           &
                              theta, derived_fields )
 
     use constants_mod,              only: r_def
@@ -40,7 +42,8 @@ contains
 
     implicit none
 
-    type( field_type ), intent(inout)         :: accumulated_fluxes
+    type( config_type ),           intent(in) :: config
+    type( field_type ),         intent(inout) :: accumulated_fluxes
     type( field_collection_type ), intent(in) :: radiation_fields
     type( field_collection_type ), intent(in) :: turbulence_fields
     type( field_collection_type ), intent(in) :: convection_fields
@@ -151,7 +154,7 @@ contains
       ! Geopotential (zero at the surface) for the potential-energy carried by
       ! moisture, consistent with the (1+mt)*geopotential term in the moist
       ! total-energy formulation.
-      geopotential => get_geopotential(theta%get_mesh_id())
+      geopotential => get_geopotential(config, theta%get_mesh())
 
       call accumulated_fluxes%copy_field_properties(theta_surf)
       call accumulated_fluxes%copy_field_properties(exner_surf)

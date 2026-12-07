@@ -179,7 +179,8 @@ module gungho_step_mod
 
     if ( encorr_usage /= encorr_usage_none ) then
       call derived_fields%get_field('accumulated_fluxes', accumulated_fluxes)
-      call sum_fluxes_alg( accumulated_fluxes, &
+      call sum_fluxes_alg( modeldb%config,     &
+                           accumulated_fluxes, &
                            radiation_fields,   &
                            turbulence_fields,  &
                            convection_fields,  &

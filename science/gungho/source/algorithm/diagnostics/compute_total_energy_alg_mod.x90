@@ -249,7 +249,6 @@ contains
                      setval_X(energy_term, w_in_w3),                      &
                      inc_X_powint_n(energy_term, 2_i_def),                &
                      inc_X_plus_bY(energy_field, 0.5_r_def, energy_term), & ! kinetic
-                     inc_a_plus_X(surface_geopotential, energy_field),    & ! surface_geopotential
                      inc_X_plus_Y(energy_field, geopotential),            & ! geopotential
                      X_times_Y(energy_term, theta_in_w3, exner),          &
                      inc_X_plus_bY(energy_field, cvd, energy_term),       & ! dry internal
