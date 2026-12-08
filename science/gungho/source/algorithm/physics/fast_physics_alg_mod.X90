@@ -63,7 +63,7 @@ module fast_physics_alg_mod
   use field_collection_mod, only: field_collection_type
   ! Moisture species
   use mr_indices_mod,       only: nummr, imr_v, imr_cl, imr_ci,                &
-                                  imr_s, imr_r, imr_g
+                                  imr_s, imr_r, imr_g, mr_names
   use sci_enforce_lower_bound_kernel_mod, &
                             only: enforce_lower_bound_kernel_type
   use moisture_conservation_alg_mod, &
@@ -250,6 +250,24 @@ contains
     call theta_star%copy_field_properties(theta_latest)
     call invoke(setval_X(theta_latest, theta_star), &
                 setval_X(u_latest, u_star) )
+
+    ! Debug: min/max of inputs to fast physics
+    call log_scalar_minmax(config, 'fast input dtheta', dtheta)
+    call log_w2_minmax(config, 'fast input du', du)
+    call log_scalar_minmax(config, 'fast input theta', theta)
+    call log_scalar_minmax(config, 'fast input rho', rho)
+    call log_w2_minmax(config, 'fast input u_n', u_n)
+    call log_scalar_minmax(config, 'fast input exner', exner)
+    call log_scalar_minmax(config, 'fast input theta_star', theta_star)
+    call log_w2_minmax(config, 'fast input u_star', u_star)
+    do i_mr = 1, nummr
+      call log_scalar_minmax(config,                                           &
+                             'fast input mr ' // trim(mr_names(i_mr)),         &
+                             mr(i_mr))
+      call log_scalar_minmax(config,                                           &
+                             'fast input mr_n ' // trim(mr_names(i_mr)),       &
+                             mr_n(i_mr))
+    end do
 
 #ifdef UM_PHYSICS
 

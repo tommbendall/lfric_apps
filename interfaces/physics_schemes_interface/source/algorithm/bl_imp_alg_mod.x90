@@ -30,6 +30,8 @@ module bl_imp_alg_mod
   use bl_imp_diags_mod, only: initialise_diags_for_bl_imp,   &
                               output_diags_for_bl_imp
   use log_mod,                       only: log_event, LOG_LEVEL_DEBUG
+  use log_scalar_alg_mod,            only: log_scalar_minmax
+  use log_w2_alg_mod,                only: log_w2_minmax
   use mesh_mod,                      only: mesh_type
   use physics_mappings_alg_mod,      only: map_physics_winds
   use blayer_config_mod,             only: fric_heating
@@ -304,6 +306,19 @@ contains
     face_selector_ew => get_face_selector_ew(mesh)
     face_selector_ns => get_face_selector_ns(mesh)
 
+    ! Debug: min/max of key inputs to the implicit BL
+    call log_scalar_minmax(config, 'bl_imp input theta_latest', theta_latest)
+    call log_w2_minmax(config, 'bl_imp input u_latest', u_latest)
+    call log_scalar_minmax(config, 'bl_imp input mr_v', mr(imr_v))
+    call log_scalar_minmax(config, 'bl_imp input exner_in_wth', exner_in_wth)
+    call log_scalar_minmax(config, 'bl_imp input wetrho_in_wth', wetrho_in_wth)
+    call log_w2_minmax(config, 'bl_imp input wetrho_in_w2', wetrho_in_w2)
+    call log_w2_minmax(config, 'bl_imp input u_physics', u_physics)
+    call log_scalar_minmax(config, 'bl_imp input rhokh_bl', rhokh_bl)
+    call log_scalar_minmax(config, 'bl_imp input dtrdz_tq_bl', dtrdz_tq_bl)
+    call log_scalar_minmax(config, 'bl_imp input heat_flux_bl', heat_flux_bl)
+    call log_scalar_minmax(config, 'bl_imp input moist_flux_bl', moist_flux_bl)
+
     ! Initialise the BL diagnostics
     call initialise_diags_for_bl_imp(mr(imr_v), mr(imr_cl), mr(imr_s),         &
                                      cf_bulk, cf_area, cf_liq, cf_fro,         &
@@ -344,6 +359,8 @@ contains
                 ! Map the wind back into dynamics quantities
                 inc_X_times_Y(du_bl, dA),                                      &
                 inc_X_times_Y(dissip, dA) )
+
+    call log_w2_minmax(config, 'bl_imp du_bl after bl_imp_du', du_bl)
 
     call u_physics_star%field_final()
 
@@ -397,6 +414,10 @@ contains
                                       bl_type_ind, rhokh, fqw, ftl, dqw, dtl,  &
                                       dqw_nt, dtl_nt, qw, tl, ct_ctq,          &
                                       dqw1, dtl1, ct_ctq1 ) )
+      call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel qw', qw)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel tl', tl)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel dtl', dtl)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel dqw', dqw)
       call jules_imp_alg( config,                                              &
                           mr, surf_heat_flux, canopy_evap, water_extraction,   &
                           lake_evap, derived_fields, radiation_fields,         &
@@ -406,6 +427,10 @@ contains
                           mr_ice, latent_heat, t1p5m, q1p5m, qcl1p5m,          &
                           t1p5m_ssi, q1p5m_ssi, qcl1p5m_ssi, t1p5m_land,       &
                           q1p5m_land, qcl1p5m_land)
+      call log_scalar_minmax(config, 'bl_imp after jules_imp ftl', ftl)
+      call log_scalar_minmax(config, 'bl_imp after jules_imp fqw', fqw)
+      call log_scalar_minmax(config, 'bl_imp after jules_imp qw', qw)
+      call log_scalar_minmax(config, 'bl_imp after jules_imp tl', tl)
       call invoke(bl_imp2_kernel_type( outer, loop, wetrho_in_wth, exner,      &
                                        exner_in_wth, theta_latest, height_w3,  &
                                        height_wth, ntml, cumulus, dtheta_bl,   &
@@ -422,6 +447,9 @@ contains
                                        zh_nonloc, zh, zhsc, bl_type_ind, dqw,  &
                                        dtl, dqw_nt, dtl_nt, qw, tl, ct_ctq,    &
                                        fqw_star, ftl_star ) )
+      call log_scalar_minmax(config, 'bl_imp after bl_imp2 dtheta_bl',         &
+                             dtheta_bl)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp2 mr_v', mr(imr_v))
     end do !loop
 
     call um_sizes_init(1_i_def)
