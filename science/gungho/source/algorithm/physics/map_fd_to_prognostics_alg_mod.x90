@@ -52,6 +52,8 @@ module map_fd_to_prognostics_alg_mod
                                              imr_s, imr_g
   use moist_dyn_mod,                   only: num_moist_factors, gas_law
   use moist_dyn_factors_alg_mod,       only: moist_dyn_factors_alg
+  use log_scalar_alg_mod, only: log_scalar_minmax
+  use log_w2_alg_mod, only: log_w2_minmax
 
   ! Object types
   use config_mod, only: config_type
@@ -428,6 +430,9 @@ contains
       call mass_matrix_solver_alg(c_vert_term, r_c, bc_flag=.true.)
       ! Enforce that result is zero at domain bottom and top
       call invoke( enforce_bc_kernel_type(c_vert_term) )
+
+      call log_w2_minmax(config, 'map_fd_prog: u', u)
+      call log_scalar_minmax(config, 'map_fd_prog: c_vert_term', c_vert_term)
     end if ! associated(vert_coriolis)
 
     ! Get the index of the level closest to the height, ignoring the top eta
@@ -491,6 +496,10 @@ contains
              )
 
     end if
+
+    call log_scalar_minmax(config, 'map_fd_prog: exner', exner)
+    call log_scalar_minmax(config, 'map_fd_prog: theta', theta)
+    call log_scalar_minmax(config, 'map_fd_prog: rho', rho)
 
     nullify( mesh )
 
