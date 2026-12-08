@@ -179,6 +179,11 @@ contains
                                                 face_selector_ew,              &
                                                 face_selector_ns),             &
                    inc_X_times_Y(u, dA) )
+
+      call log_scalar_minmax(config, 'map_fd_prog first: h_wind_in_w2h', h_wind_in_w2h)
+      call log_scalar_minmax(config, 'map_fd_prog first: upward_wind_in_wtheta', &
+                                                         upward_wind_in_wtheta)
+
     else
      ! We read in cell centred zonal/meridional winds
       call set_wind( config, u, ew_wind_in_w3, ns_wind_in_w3, upward_wind_in_wtheta )
@@ -203,6 +208,12 @@ contains
                                 init_eos_height, recompute_rho=.false., &
                                 exner_from_rho=.true. )
     end select
+
+    ! Log prognostic fields
+    call log_w2_minmax(config, 'map_fd_prog first: u', u)
+    call log_scalar_minmax(config, 'map_fd_prog first: theta', theta)
+    call log_scalar_minmax(config, 'map_fd_prog first: exner', exner)
+    call log_scalar_minmax(config, 'map_fd_prog first: rho', rho)
 
     if ( perturb_init ) then
       call log_event( "Gungho: Applying initial perturbation to theta",         &
