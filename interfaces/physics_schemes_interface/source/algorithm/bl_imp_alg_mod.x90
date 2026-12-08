@@ -404,7 +404,14 @@ contains
     ncells = mesh%get_last_edge_cell()
     call um_sizes_init(ncells)
 
+    call log_scalar_minmax(config, 'bl_imp input height_w3', height_w3)
+    call log_scalar_minmax(config, 'bl_imp input height_wth', height_wth)
+    call log_scalar_minmax(config, 'bl_imp input rdz_w3', rdz_w3)
+
     do loop = 1,2
+      call log_scalar_minmax(config, 'bl_imp before bl_imp_kernel rhokh', rhokh)
+      call log_scalar_minmax(config, 'bl_imp before bl_imp_kernel fqw', fqw)
+      call log_scalar_minmax(config, 'bl_imp before bl_imp_kernel ftl', ftl)
       ! Call the implicit scheme for scalars
       call invoke(bl_imp_kernel_type( loop, theta, exner_in_wth, mr_n(imr_v),  &
                                       mr_n(imr_cl), mrn_ice, theta_latest,     &
@@ -418,6 +425,12 @@ contains
       call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel tl', tl)
       call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel dtl', dtl)
       call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel dqw', dqw)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel ct_ctq',      &
+                             ct_ctq)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel dqw_nt',      &
+                             dqw_nt)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp_kernel dtl_nt',      &
+                             dtl_nt)
       call jules_imp_alg( config,                                              &
                           mr, surf_heat_flux, canopy_evap, water_extraction,   &
                           lake_evap, derived_fields, radiation_fields,         &
@@ -450,6 +463,11 @@ contains
       call log_scalar_minmax(config, 'bl_imp after bl_imp2 dtheta_bl',         &
                              dtheta_bl)
       call log_scalar_minmax(config, 'bl_imp after bl_imp2 mr_v', mr(imr_v))
+      call log_scalar_minmax(config, 'bl_imp after bl_imp2 mr_cl', mr(imr_cl))
+      call log_scalar_minmax(config, 'bl_imp after bl_imp2 diss_u', diss_u)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp2 diss_v', diss_v)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp2 ftl_star', ftl_star)
+      call log_scalar_minmax(config, 'bl_imp after bl_imp2 fqw_star', fqw_star)
     end do !loop
 
     call um_sizes_init(1_i_def)
