@@ -44,6 +44,7 @@ module predictors_alg_mod
 
   private
   public :: predictors_alg
+  public :: density_predictor_alg
 
 contains
 
@@ -74,18 +75,8 @@ contains
     real( kind=r_def ),        intent(in)    :: beta
     class( model_clock_type ), intent(in)    :: model_clock
 
-    ! Fields and values needed for the density predictor
-    type(field_type) :: divergence
-    type(field_type) :: div_factor
-    real(kind=r_def) :: beta_dt
-    real(kind=r_def) :: df_min
-    real(kind=r_def) :: df_max
-    real(kind=r_def) :: cast_dt
     ! Timing identifier
     integer(tik)     :: id
-
-    ! Divergence operator
-    type(operator_type), pointer :: im3_div => null()
 
     if ( LPROF ) call start_timing( id, "dynamics.transport_predictors")
 
@@ -100,47 +91,86 @@ contains
 
     ! Density predictor
     if ( use_density_predictor ) then
-      ! Predictor of density - the density increment becomes:
-      ! d(rho)/dt + div(div_factor*rho u) = 0
-      ! div_factor = 1 - beta*dt*m3_inv*div*wind_n
-
-      ! Get time step for density predictor
-      cast_dt = real(model_clock%get_seconds_per_step(), r_def)
-
-      ! Get div operator and beta*dt
-      if (advected_state(igh_d)%get_element_order_h() > 0 .or. &
-          advected_state(igh_d)%get_element_order_v() > 0) then
-        im3_div  => get_im3_div_fe(advected_state(igh_d)%get_mesh_id())
-      else
-        im3_div  => get_im3_div_fe(advected_state(igh_d)%get_mesh_id())
-      end if
-      beta_dt = beta*cast_dt
-
-      ! Initialise fields used in divergence factor computation
-      call divergence%initialise( advected_state(igh_d)%get_function_space() )
-      call div_factor%initialise( advected_state(igh_d)%get_function_space() )
-
-      ! Set min/max values divergence factor can take
-      df_min = 1.0_r_def-cap_density_predictor
-      df_max = 1.0_r_def+cap_density_predictor
-
-      ! Compute divergence factor and apply predictor to density
-      call invoke( name = "compute_density_predictor",              &
-                   dg_matrix_vector_kernel_type(divergence,         &
-                                                wind,               &
-                                                im3_div),           &
-                   setval_c(div_factor, 1.0_r_def),                 &
-                   inc_X_minus_bY(div_factor, beta_dt, divergence), &
-                   ! Ensure div_factor lies in the range df_min < div_factor < df_max
-                   inc_max_aX(df_min,div_factor),                   &
-                   inc_min_aX(df_max,div_factor),                   &
-                   inc_X_times_Y(advected_state(igh_d), div_factor) )
-
-      nullify( im3_div )
+      call density_predictor_alg( advected_state(igh_d), wind, beta,           &
+                                  model_clock )
     end if
 
     if ( LPROF ) call stop_timing( id, "dynamics.transport_predictors")
 
   end subroutine predictors_alg
+
+  !===========================================================================!
+  !> @brief Applies the predictor to density.
+  !> @details Multiplies the density by a divergence factor
+  !!          1 - beta*dt*div(wind), which is capped to lie between
+  !!          1 - cap_density_predictor and 1 + cap_density_predictor.
+  !!
+  !> @param[in,out] density     The density to be transported
+  !> @param[in]     wind        The wind used to compute the divergence
+  !> @param[in]     beta        Weight of the divergence, relative to dt
+  !> @param[in]     model_clock Time within the model
+  subroutine density_predictor_alg( density,    &
+                                    wind,       &
+                                    beta,       &
+                                    model_clock )
+
+    implicit none
+
+    ! Arguments
+    type( field_type ),        intent(inout) :: density
+    type( field_type ),        intent(in)    :: wind
+    real( kind=r_def ),        intent(in)    :: beta
+    class( model_clock_type ), intent(in)    :: model_clock
+
+    ! Fields and values needed for the density predictor
+    type(field_type) :: divergence
+    type(field_type) :: div_factor
+    real(kind=r_def) :: beta_dt
+    real(kind=r_def) :: df_min
+    real(kind=r_def) :: df_max
+    real(kind=r_def) :: cast_dt
+
+    ! Divergence operator
+    type(operator_type), pointer :: im3_div => null()
+
+    ! Predictor of density - the density increment becomes:
+    ! d(rho)/dt + div(div_factor*rho u) = 0
+    ! div_factor = 1 - beta*dt*m3_inv*div*wind
+
+    ! Get time step for density predictor
+    cast_dt = real(model_clock%get_seconds_per_step(), r_def)
+
+    ! Get div operator and beta*dt
+    if (density%get_element_order_h() > 0 .or. &
+        density%get_element_order_v() > 0) then
+      im3_div  => get_im3_div_fe(density%get_mesh_id())
+    else
+      im3_div  => get_im3_div_fe(density%get_mesh_id())
+    end if
+    beta_dt = beta*cast_dt
+
+    ! Initialise fields used in divergence factor computation
+    call divergence%initialise( density%get_function_space() )
+    call div_factor%initialise( density%get_function_space() )
+
+    ! Set min/max values divergence factor can take
+    df_min = 1.0_r_def-cap_density_predictor
+    df_max = 1.0_r_def+cap_density_predictor
+
+    ! Compute divergence factor and apply predictor to density
+    call invoke( name = "compute_density_predictor",              &
+                 dg_matrix_vector_kernel_type(divergence,         &
+                                              wind,               &
+                                              im3_div),           &
+                 setval_c(div_factor, 1.0_r_def),                 &
+                 inc_X_minus_bY(div_factor, beta_dt, divergence), &
+                 ! Ensure df_min < div_factor < df_max
+                 inc_max_aX(df_min,div_factor),                   &
+                 inc_min_aX(df_max,div_factor),                   &
+                 inc_X_times_Y(density, div_factor) )
+
+    nullify( im3_div )
+
+  end subroutine density_predictor_alg
 
 end module predictors_alg_mod

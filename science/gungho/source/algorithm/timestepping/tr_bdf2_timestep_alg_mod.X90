@@ -84,7 +84,8 @@ module tr_bdf2_timestep_alg_mod
   use moisture_conservation_alg_mod,                                           &
                                   only: moisture_conservation_alg
   use rhs_alg_mod,                only: rhs_alg
-  use predictors_alg_mod,         only: predictors_alg
+  use predictors_alg_mod,         only: predictors_alg,                        &
+                                        density_predictor_alg
   use semi_implicit_solver_alg_mod,                                            &
                                   only: semi_implicit_solver_alg_init,         &
                                         semi_implicit_solver_alg_step,         &
@@ -141,7 +142,9 @@ module tr_bdf2_timestep_alg_mod
   use stochastic_physics_config_mod,                                           &
                                   only: stochastic_physics_is_loaded
   use timestepping_config_mod,    only: tr_bdf2_first_guess_tr_solution,       &
-                                        tr_bdf2_transport_cheap
+                                        tr_bdf2_transport_cheap,               &
+                                        tr_bdf2_transport_intermediate,        &
+                                        tr_bdf2_transport_intermediate_cheap
 
   implicit none
 
@@ -808,6 +811,8 @@ contains
     logical(kind=l_def)               :: cheap_update
     logical(kind=l_def)               :: transport_ageofair
     logical(kind=l_def)              :: tr_bdf2_cheap_transport
+    logical(kind=l_def)              :: tr_bdf2_intermediate_cheap
+    logical(kind=l_def)              :: bdf_density_predictor
     real(kind=r_def)                 :: one_minus_gamma3
     integer(kind=i_def)              :: tr_bdf2_first_guess
     logical(kind=l_def)              :: tr_bdf2_bdf_physics
@@ -848,6 +853,17 @@ contains
     si_tolerance = self%config%mixed_solver%si_tolerance()
     tr_bdf2_cheap_transport = (                                                &
         self%config%timestepping%tr_bdf2_transport() == tr_bdf2_transport_cheap &
+    )
+    tr_bdf2_intermediate_cheap = (                                             &
+        self%config%timestepping%tr_bdf2_transport()                           &
+        == tr_bdf2_transport_intermediate_cheap                                &
+    )
+    ! The density predictor is also used in the second BDF2 transport of the
+    ! intermediate transport
+    bdf_density_predictor = (                                                  &
+        self%config%timestepping%tr_bdf2_transport()                           &
+        == tr_bdf2_transport_intermediate                                      &
+        .and. self%config%transport%use_density_predictor()                    &
     )
     one_minus_gamma3 = 1.0_r_def - gamma3
     tr_bdf2_first_guess = self%config%timestepping%tr_bdf2_first_guess()
@@ -1503,16 +1519,33 @@ contains
 
         else
           ! Transport density and wind of state_dag over the TR stage length,
-          ! using u^{n+1}, putting increments in rhs_adv_n and the dry flux in
-          ! dry_flux_n. Moisture and theta are not transported here
-          call gungho_transport_control_alg(                                   &
-                  self%config, self%rhs_adv_n,                                 &
-                  self%state_dag, self%state(igh_u), self%state(igh_u),        &
-                  self%mr_dag, self%mr_dag, model_clock, outer,                &
-                  stepper_tr, cheap_update=.false.,                            &
-                  dry_flux_out=dry_flux_n, skip_moisture=.true.,               &
-                  skip_theta=.true.                                            &
-          )
+          ! putting increments in rhs_adv_n and the dry flux in dry_flux_n.
+          ! Moisture and theta are not transported here
+          if (tr_bdf2_intermediate_cheap) then
+            ! The transporting wind is that of the TR stage, 0.5*(u^n + u^m),
+            ! which does not change between outer iterations. So this is only
+            ! done once, with the transport scheme of the final outer iteration
+            if (outer == 1) then
+              call gungho_transport_control_alg(                               &
+                      self%config, self%rhs_adv_n,                             &
+                      self%state_dag, self%state_m(igh_u),                     &
+                      self%state_n(igh_u), self%mr_dag, self%mr_dag,           &
+                      model_clock, outer_iterations, stepper_tr,               &
+                      cheap_update=.false., dry_flux_out=dry_flux_n,           &
+                      skip_moisture=.true., skip_theta=.true.                  &
+              )
+            end if
+          else
+            ! The transporting wind is u^{n+1}
+            call gungho_transport_control_alg(                                 &
+                    self%config, self%rhs_adv_n,                               &
+                    self%state_dag, self%state(igh_u), self%state(igh_u),      &
+                    self%mr_dag, self%mr_dag, model_clock, outer,              &
+                    stepper_tr, cheap_update=.false.,                          &
+                    dry_flux_out=dry_flux_n, skip_moisture=.true.,             &
+                    skip_theta=.true.                                          &
+            )
+          end if
           ! The combined dry flux for moisture and theta is
           ! (1-gamma3)*F^a + F^b + gamma3*(F^TR + F^S). The part already in
           ! the density of state_bdf is F^TR + gamma3*F^S, which leaves
@@ -1538,6 +1571,17 @@ contains
               inc_X_plus_bY(self%state_c(igh_d), gamma3, self%state_m(igh_d)), &
               inc_X_plus_bY(self%state_c(igh_u), gamma3, self%state_m(igh_u))  &
           )
+          ! The density of state_c includes the divergence term of the first
+          ! transport, -(1-gamma3)*2*gamma*dt*rho*div(u^{n+1}), which would
+          ! otherwise be moved by the second transport. The predictor removes
+          ! it before the second transport, so that the transport increment
+          ! puts it back at the arrival point
+          if (bdf_density_predictor) then
+            call density_predictor_alg(                                        &
+                    self%state_c(igh_d), self%state(igh_u),                    &
+                    2.0_r_def*gamma*(gamma3 - 1.0_r_def), model_clock          &
+            )
+          end if
           state_bdf_to_adv => self%state_c
         end if
 
