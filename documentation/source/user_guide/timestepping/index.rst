@@ -61,6 +61,16 @@ inner loop calls the implicit forcing terms and the linear solver.
   the Trapezoidal (TR) stage of the TR-BDF2 scheme.
 * ``inner_iterations_bdf2``: the number of inner Newton iterations to perform
   in the Backwards Difference (BDF2) stage of the TR-BDF2 scheme.
+* ``tr_bdf2_transport``: the form of the BDF2-stage transport of TR-BDF2.
+  ``'cheap'`` transports a combination of the TR-stage transport and the TR
+  solution once. ``'intermediate'`` transports the density and wind from the
+  start of the timestep over the TR stage with the end-of-timestep wind, then
+  transports their combination with the TR solution over the BDF2 stage; if
+  ``use_density_predictor`` is true, a density predictor is also applied before
+  this second transport. ``'intermediate_cheap'`` is as ``'intermediate'``, but
+  the first transport uses the transporting wind of the TR stage, so is only
+  done once per timestep, and no density predictor is applied before the second
+  transport. See :ref:`science_guide_timestepping_tr_bdf2`.
 * ``tr_bdf2_tr_physics``: if true, the fast physics is also called in each
   outer iteration of the TR stage, over the length of the TR stage. The
   stochastic physics is not called in the TR stage. This requires

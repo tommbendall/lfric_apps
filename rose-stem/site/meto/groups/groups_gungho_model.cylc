@@ -345,6 +345,7 @@
         "gungho_model_skamarock_klemp_gw-tr_bdf2-BiP300x8-1000x2000_azspice_gnu_fast-debug-64bit",
         "gungho_model_straka_200m-tr_bdf2-BiP256x8-200x200_azspice_gnu_fast-debug-64bit",
         "gungho_model_baroclinic-tr_bdf2_intermediate_transport-C24_MG_azspice_gnu_fast-debug-64bit",
+        "gungho_model_baroclinic-tr_bdf2_intermediate_density_predictor-C24_MG_azspice_gnu_fast-debug-64bit",
         "gungho_model_baroclinic-tr_bdf2_first_guess_tr-C24_MG_azspice_gnu_fast-debug-64bit",
         "gungho_model_held-suarez-tr_bdf2_intermediate_transport-C24_MG_azspice_gnu_fast-debug-64bit",
         "gungho_model_held-suarez-tr_bdf2_first_guess_tr-C24_MG_azspice_gnu_fast-debug-64bit",
@@ -356,6 +357,7 @@
         "gungho_model_straka_200m-tr_bdf2_first_guess_tr-BiP256x8-200x200_azspice_gnu_fast-debug-64bit",
         "gungho_model_bryan_fritsch-moist-tr_bdf2-BiP200x10-100x100_azspice_gnu_fast-debug-64bit",
         "gungho_model_bryan_fritsch-moist-tr_bdf2_intermediate_transport-BiP200x10-100x100_azspice_gnu_fast-debug-64bit",
+        "gungho_model_bryan_fritsch-moist-tr_bdf2_intermediate_cheap_transport-BiP200x10-100x100_azspice_gnu_fast-debug-64bit",
         "gungho_model_bryan_fritsch-moist-tr_bdf2_first_guess_tr-BiP200x10-100x100_azspice_gnu_fast-debug-64bit",
     ],
     "gungho_model_ex1a_tr_bdf2": [
@@ -366,6 +368,7 @@
         "gungho_model_skamarock_klemp_gw-tr_bdf2-BiP300x8-1000x2000_ex1a_gnu_fast-debug-64bit",
         "gungho_model_straka_200m-tr_bdf2-BiP256x8-200x200_ex1a_gnu_fast-debug-64bit",
         "gungho_model_baroclinic-tr_bdf2_intermediate_transport-C24_MG_ex1a_gnu_fast-debug-64bit",
+        "gungho_model_baroclinic-tr_bdf2_intermediate_density_predictor-C24_MG_ex1a_gnu_fast-debug-64bit",
         "gungho_model_baroclinic-tr_bdf2_first_guess_tr-C24_MG_ex1a_gnu_fast-debug-64bit",
         "gungho_model_held-suarez-tr_bdf2_intermediate_transport-C24_MG_ex1a_gnu_fast-debug-64bit",
         "gungho_model_held-suarez-tr_bdf2_first_guess_tr-C24_MG_ex1a_gnu_fast-debug-64bit",
@@ -380,6 +383,7 @@
         "gungho_model_baroclinic-tr_bdf2_first_guess_tr-C192_MG_ex1a_gnu_fast-debug-64bit",
         "gungho_model_bryan_fritsch-moist-tr_bdf2-BiP200x10-100x100_ex1a_gnu_fast-debug-64bit",
         "gungho_model_bryan_fritsch-moist-tr_bdf2_intermediate_transport-BiP200x10-100x100_ex1a_gnu_fast-debug-64bit",
+        "gungho_model_bryan_fritsch-moist-tr_bdf2_intermediate_cheap_transport-BiP200x10-100x100_ex1a_gnu_fast-debug-64bit",
         "gungho_model_bryan_fritsch-moist-tr_bdf2_first_guess_tr-BiP200x10-100x100_ex1a_gnu_fast-debug-64bit",
     ],
     "gungho_model_tr_bdf2": [

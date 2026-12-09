@@ -182,6 +182,32 @@ where a subscript :math:`T` denotes a transport flux, and :math:`S` denotes a so
 the superscript :math:`BDFa` corresponds to the first density transport in the BDF2 stage (from
 time level :math:`n` to the intermediate field).
 
+The first density transport includes the divergence term
+:math:`-2\gamma\Delta t\rho\nabla\cdot\boldsymbol{u}^{n+1}`, which, with
+weight :math:`(1-\gamma_3)`, would otherwise be moved by the second transport.
+When the density predictor is used in the TR stage, a density predictor is
+also applied to the combined state before the second transport:
+
+.. math::
+
+   \rho \rightarrow \rho\left(1 - 2\gamma(\gamma_3 - 1)\Delta t
+   \nabla\cdot\boldsymbol{u}^{n+1}\right),
+
+so that this divergence term is evaluated at the arrival point, as it would
+be in the original BDF2 stage. In a linear analysis of the rotating
+shallow-water equations, in which the conservative transport evaluates the
+divergence of the transporting velocity at the arrival point, this makes the
+BDF2 stage equivalent to the original form.
+
+Alternatively, the first transport can use the transporting velocity of the
+TR stage, :math:`\overline{\boldsymbol{u}}_n^m`, rather than
+:math:`\boldsymbol{u}^{n+1}`. This transport then does not change between
+outer iterations, so is performed only once per timestep, and no density
+predictor is applied before the second transport. This is no longer consistent
+with the original BDF2 stage, even without a background flow, but a linear
+analysis indicates that it amplifies waves less than when using
+:math:`\boldsymbol{u}^{n+1}` without the density predictor.
+
 Transport
 ~~~~~~~~~
 
