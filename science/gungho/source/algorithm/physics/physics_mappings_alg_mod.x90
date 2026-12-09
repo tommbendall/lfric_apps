@@ -44,6 +44,7 @@ module physics_mappings_alg_mod
   use sci_nodal_xyz_coordinates_kernel_mod, &
                                         only: nodal_xyz_coordinates_kernel_type
   use sci_field_minmax_alg_mod,         only: log_field_minmax
+  use log_scalar_alg_mod,               only: log_scalar_column
 
   ! Configuration modules
   use base_mesh_config_mod,      only: geometry, topology, &
@@ -191,7 +192,17 @@ contains
         call invoke( nodal_xyz_coordinates_kernel_type( physical_chi, chi,            &
                                                         panel_id, geometry, topology, &
                                                         coord_system, scaled_radius ) )
+        ! Debug: Cartesian inputs to cart2sphere in column 66
+        call log_scalar_column('map_physics_winds cart x', physical_chi(1), 66)
+        call log_scalar_column('map_physics_winds cart y', physical_chi(2), 66)
+        call log_scalar_column('map_physics_winds cart z', physical_chi(3), 66)
+        call log_scalar_column('map_physics_winds wind_x before', wind_map(1), 66)
+        call log_scalar_column('map_physics_winds wind_y before', wind_map(2), 66)
+        call log_scalar_column('map_physics_winds wind_z before', wind_map(3), 66)
         call invoke( convert_cart2sphere_vector_kernel_type(wind_map, physical_chi) )
+        call log_scalar_column('map_physics_winds wind_u after', wind_map(1), 66)
+        call log_scalar_column('map_physics_winds wind_v after', wind_map(2), 66)
+        call log_scalar_column('map_physics_winds wind_w after', wind_map(3), 66)
       end if
 
       call invoke( name = "copy_wind_fields",       &
