@@ -361,12 +361,19 @@ contains
                 inc_X_times_Y(dissip, dA) )
 
     call log_w2_minmax(config, 'bl_imp du_bl after bl_imp_du', du_bl)
+    call log_w2_minmax(config, 'bl_imp dissip after bl_imp_du', dissip)
+    call log_w2_minmax(config, 'bl_imp input rhokm_w2', rhokm_w2)
+    call log_w2_minmax(config, 'bl_imp input tau_w2', tau_w2)
+    call log_w2_minmax(config, 'bl_imp input u_physics_star', u_physics_star)
 
     call u_physics_star%field_final()
 
     if (fric_heating) then
       ! Calculate dissipation rates at cell centre
       call map_physics_winds(diss_u, diss_v, diss_w, dissip)
+      call log_scalar_minmax(config, 'bl_imp diss_u after mapping', diss_u)
+      call log_scalar_minmax(config, 'bl_imp diss_v after mapping', diss_v)
+      call log_scalar_minmax(config, 'bl_imp diss_w after mapping', diss_w)
     end if
     call dissip%field_final()
     call diss_w%field_final()
