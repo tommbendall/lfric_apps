@@ -1437,9 +1437,14 @@ contains
     end if
 
     if (do_moist_correction) then
+      ! The moisture after the TR-stage transport is consistent with the
+      ! density state_dag + rhs_adv. With the density predictor, this is not
+      ! state_aft_adv, which is the transported predicted density
+      call invoke(                                                             &
+          X_plus_Y(rho_star, self%state_dag(igh_d), self%rhs_adv(igh_d))       &
+      )
       call solver_moist_correction_alg(                                        &
-          self%config, mr, self%state_bdf(igh_d), self%state_aft_adv(igh_d),   &
-          dry_flux_solver                                                      &
+          self%config, mr, self%state_bdf(igh_d), rho_star, dry_flux_solver    &
       )
     end if
 
