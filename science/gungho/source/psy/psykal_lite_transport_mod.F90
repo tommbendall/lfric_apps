@@ -812,8 +812,12 @@ END SUBROUTINE invoke_panel_edge_remap_kernel_type
     !
   END SUBROUTINE invoke_halo_mask_xy_kernel_type
 
-  ! Needs psykal lite code because it acts upon a Wchi field, and needs to write
-  ! all DoF values, not just owned values
+  ! The kernel writes to fields in the Wchi function space, but performing a
+  ! halo exchange on a Wchi field is not allowed, so the values in the halo
+  ! cells need setting manually (and the halos need to be set to be clean, as
+  ! with other Wchi fields).
+  ! Writing to DoFs in the halos is not allowed or possible with current
+  ! PSyclone metadata, so this requires a psykal lite implementation.
   subroutine invoke_shift_longitude_kernel_type(chi_transport, chi, min_native_lon)
     use shift_longitude_kernel_mod, only: shift_longitude_code
     use mesh_mod, only : mesh_type

@@ -165,18 +165,25 @@ def make_figures(filein, plotpath, fields, vertical_spacing, lid, n_full,
             x = np.around(cube.coord('longitude').points, decimals=5)
             y = np.around(cube.coord('latitude').points, decimals=5)
 
-            # This script is also used for limited-area domains
+            # This script is also used for limited-area domains ----------------
             # We might need to handle domains crossing the dateline, by shifting
-            # the longitude to be continuous
+            # the longitude to be continuous...
             # Detect this case by looking for gaps in the longitude values of
-            # greater than 10 degrees
+            # greater than 10 degrees (this won't work for a very coarse mesh!)
+            # Sort the unique longitudes in case the original longitudes are not
+            # in order (e.g. unstructured grids)
             x_unique = np.unique(x)
-            interior_gap = np.amax(np.diff(x_unique))
-            wrap_gap = x_unique[0] - x_unique[-1] + 360.0
+            interior_gap = np.amax(np.diff(x_unique))       # biggest gap between neighbours
+            wrap_gap = 360.0 - (x_unique[-1] - x_unique[0]) # gap over whole domain around the dateline
             crosses_dateline = (interior_gap > wrap_gap and interior_gap > 10.0)
-            # shift longitudes
+            # If the domain crosses the dateline, shift the coordinates:
+            # Data in (-180, 180) shifted to (0, 360)
+            # Data in (0, 360) shifted to (-180, 180)
             if crosses_dateline:
-                x = np.where(x < 0.0, x + 360.0, x)
+                if np.amin(x) < 0.0:
+                    x = np.where(x < 0.0, x + 360.0, x)
+                else:
+                    x = np.where(x > 180.0, x - 360.0, x)
 
             xmin = np.amin(x)
             xmax = np.amax(x)

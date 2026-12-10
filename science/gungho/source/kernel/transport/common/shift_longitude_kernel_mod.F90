@@ -2,8 +2,8 @@
 ! (C) Crown copyright Met Office. All rights reserved.
 ! The file LICENCE, distributed with this code, contains details of the terms
 ! under which the code may be used.
-! Some of the content of this file has been produced with the assistance of
-! Met Office GitHub Copilot Enterprise.
+! Some content in this file was generated or refactored with assistance from
+! Met Office GitHub Copilot Enterprise (Claude Sonnet 5.5); PR #969.
 !-------------------------------------------------------------------------------
 
 !> @brief   Shifts longitudes to the east of the dateline by 2*pi.
