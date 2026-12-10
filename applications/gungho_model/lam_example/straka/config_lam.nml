@@ -57,6 +57,8 @@ lbc_filename='lbc',
 &finite_element
 cellshape='quadrilateral',
 coord_order=1,
+coord_order_nonprime=1,
+coord_space='Wtheta',
 coord_system='native',
 element_order_h=0,
 element_order_v=0,
@@ -142,6 +144,7 @@ write_conservation_diag=.false.,
 write_diag=.true.,
 write_dump=.false.,
 write_fluxes=.true.,
+write_initial=.true.
 write_minmax_tseries=.false.,
 /
 &logging
@@ -199,7 +202,7 @@ calendar_start='2016-01-01 15:00:00',
 &timestepping
 alpha=0.5,
 dt=10.0,
-inner_iterations=2,
+inner_iterations_si=2,2
 method='semi_implicit',
 outer_iterations=2,
 runge_kutta_method='ssp5',

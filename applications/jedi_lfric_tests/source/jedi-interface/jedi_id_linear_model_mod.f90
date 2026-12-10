@@ -43,7 +43,6 @@ module jedi_id_linear_model_mod
   use log_mod,                       only : log_event,         &
                                             log_scratch_space, &
                                             LOG_LEVEL_ERROR
-  use namelist_mod,                  only : namelist_type
   use normal_wind_transform_mod,     only : normal_wind_transform_type
   use jedi_lfric_moist_fields_mod,   only : update_ls_moist_fields,            &
                                             init_moist_fields,                 &
@@ -123,8 +122,6 @@ subroutine initialise( self, jedi_geometry, config_filename )
 
   ! Local
   type(field_collection_type), pointer :: prognostic_fields
-  type( namelist_type ),       pointer :: jedi_lfric_settings_config
-  type( namelist_type ),       pointer :: jedi_linear_model_config
   character( str_def )                 :: forecast_length_str
   character( str_def )                 :: nl_time_step_str
   type( jedi_duration_type )           :: forecast_length
@@ -145,26 +142,24 @@ subroutine initialise( self, jedi_geometry, config_filename )
 
   ! Set up extra fields for incremental wind interpolation, if required
   prognostic_fields => self%modeldb%fields%get_field_collection("prognostic_fields")
-  jedi_linear_model_config => self%modeldb%configuration%get_namelist('jedi_linear_model')
-  call jedi_linear_model_config%get_value( 'incremental_wind_interpolation', incremental_wind_interpolation )
+
+  incremental_wind_interpolation = self%modeldb%config%jedi_linear_model%incremental_wind_interpolation()
+  nl_time_step_str               = self%modeldb%config%jedi_linear_model%nl_time_step()
+  forecast_length_str            = self%modeldb%config%jedi_lfric_settings%forecast_length()
+
   if (incremental_wind_interpolation) then
     allocate (incremental_wind_transform_type :: self%wind_transform)
   else
     allocate (normal_wind_transform_type :: self%wind_transform)
   end if
-  call self%wind_transform%initialise(prognostic_fields)
+  call self%wind_transform%initialise(self%modeldb%config, prognostic_fields)
 
   ! 2. Setup time
-  self%time_step = get_configuration_timestep( self%modeldb%configuration )
-
-  jedi_lfric_settings_config => self%modeldb%configuration%get_namelist('jedi_lfric_settings')
-  call jedi_lfric_settings_config%get_value( 'forecast_length', forecast_length_str )
+  self%time_step = get_configuration_timestep( self%modeldb%config )
   call forecast_length%init(forecast_length_str)
 
   ! 3. Setup trajactory
-  call jedi_linear_model_config%get_value( 'nl_time_step', nl_time_step_str )
   call nl_time_step%init(nl_time_step_str)
-
   call self%linear_state_trajectory%initialise( forecast_length, &
                                                 nl_time_step )
 
@@ -193,7 +188,7 @@ subroutine set_trajectory( self, jedi_state )
 
   ! Create W2 wind, interpolate from scaler winds (W3/Wtheta) then
   ! remove the scaler winds
-  call setup_vector_wind(next_linear_state)
+  call setup_vector_wind(self%modeldb%config, next_linear_state)
 
   ! Add the new linear state to the trajectory (prepends fieldnames with "ls_")
   call self%linear_state_trajectory%add_linear_state( &
@@ -223,7 +218,7 @@ subroutine model_initTL(self, increment)
   call increment%get_to_field_collection( variable_names, prognostic_fields )
 
   ! Cell-centred winds to Edge based winds
-  call self%wind_transform%scalar_to_vector(prognostic_fields)
+  call self%wind_transform%scalar_to_vector(self%modeldb%config, prognostic_fields)
 
   ! Update the missing mixing ratio and moist_dynamics fields. These fields are
   ! computed analytically as outlined in jedi_lfric_linear_fields_mod
@@ -271,7 +266,7 @@ subroutine model_stepTL(self, increment)
 
   ! 3. Update the Atlas fields from the LFRic prognostic fields
   ! Interpolate W2 vector to W3/Wtheta scalar winds
-  call self%wind_transform%vector_to_scalar(prognostic_fields)
+  call self%wind_transform%vector_to_scalar(self%modeldb%config, prognostic_fields)
 
   call copy_moist_fields_to_prognostic( moisture_fields, prognostic_fields )
 
@@ -367,7 +362,7 @@ subroutine model_stepAD(self, increment)
   call copy_moist_fields_from_prognostic( moisture_fields, prognostic_fields )
 
   ! Adjoint of ... Interpolate W2 vector to W3/Wtheta scalar winds
-  call self%wind_transform%adj_vector_to_scalar(prognostic_fields)
+  call self%wind_transform%adj_vector_to_scalar(self%modeldb%config, prognostic_fields)
 
   !>@todo: in ticket #267
   !> add identity_step_ad when reversable clock is available
@@ -398,7 +393,7 @@ subroutine model_finalAD(self, increment)
   call copy_moist_fields_to_prognostic( moisture_fields, prognostic_fields )
 
   ! Cell-centred winds to Edge based winds
-  call self%wind_transform%adj_scalar_to_vector( prognostic_fields )
+  call self%wind_transform%adj_scalar_to_vector( self%modeldb%config, prognostic_fields )
 
   ! Get Atlas field emulators to the model_prognostics
   call increment%get_to_field_collection_ad( variable_names, prognostic_fields )

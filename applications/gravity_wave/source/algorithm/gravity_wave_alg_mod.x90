@@ -8,6 +8,7 @@
 !>        gravity wave equations
 module gravity_wave_alg_mod
 
+  use config_mod,                     only: config_type
   use constants_mod,                  only: i_def, r_def, l_def, &
                                             r_second, str_def,   &
                                             r_solver
@@ -18,7 +19,6 @@ module gravity_wave_alg_mod
                                             LOG_LEVEL_INFO,    &
                                             LOG_LEVEL_ERROR,   &
                                             LOG_LEVEL_TRACE
-  use namelist_mod,                   only: namelist_type
 
   ! Configuration options
   use finite_element_config_mod,      only: element_order_h, element_order_v
@@ -65,7 +65,6 @@ module gravity_wave_alg_mod
 
   use field_indices_mod,              only: igw_u, igw_p, igw_b
 
-  use copy_field_alg_mod,             only: copy_field
   use timing_mod,                     only: start_timing, stop_timing, &
                                             tik, LPROF
 
@@ -106,11 +105,12 @@ contains
 
   !> @details Initialisation procedure for the timestepping algorithm
   !>          Initialises various internal fields from the prognostic fields
+  !> @param[in] config   Application configuration object
   !> @param[in] mesh     Mesh on which the model runs
   !> @param[in] wind     The 3D wind field
   !> @param[in] pressure The pressure field
   !> @param[in] buoyancy The buoyancy field
-  subroutine gravity_wave_alg_init( mesh, wind, pressure, buoyancy)
+  subroutine gravity_wave_alg_init(config, mesh, wind, pressure, buoyancy)
 
     use quadrature_xyoz_mod,           only: quadrature_xyoz_type
     use quadrature_rule_gaussian_mod,  only: quadrature_rule_gaussian_type
@@ -161,8 +161,8 @@ contains
 
     implicit none
 
-    ! Mesh
-    type(mesh_type), intent(in), pointer :: mesh
+    type(config_type), intent(in) :: config
+    type(mesh_type),   intent(in) :: mesh
 
     ! Prognostic fields
     type( field_type ), intent( in ) :: wind, pressure, buoyancy
@@ -218,7 +218,7 @@ contains
     call invoke( compute_q_operator_type(Q, qr) )
 
     ! *** Construct Helmholtz operator
-    gw_pressure_operator = gw_pressure_operator_type(level=1_i_def)
+    gw_pressure_operator = gw_pressure_operator_type(config, level=1_i_def)
 
     ! *** Allocate polymorphic solver- and preconditioner objects ***
 
@@ -249,11 +249,11 @@ contains
                   source = pressure_diag_preconditioner_type() )
     else if (helmholtz_preconditioner == PRECONDITIONER_TRIDIAGONAL) then
        allocate (gw_pressure_preconditioner, &
-                 source = gw_pressure_preconditioner_type(level=1_i_def))
+                 source = gw_pressure_preconditioner_type(config, level=1_i_def))
     else if (helmholtz_preconditioner == PRECONDITIONER_MULTIGRID) then
-       gw_Hz_preconditioner = gw_pressure_preconditioner_type(level=1_i_def)
+       gw_Hz_preconditioner = gw_pressure_preconditioner_type(config, level=1_i_def)
        allocate ( gw_pressure_preconditioner, &
-                  source = multigrid_preconditioner_type(p_fs,                 &
+                  source = multigrid_preconditioner_type(config, p_fs,         &
                                                          gw_pressure_operator, &
                                                          gw_Hz_preconditioner) )
     else
@@ -375,14 +375,14 @@ contains
     type is ( gw_mixed_schur_preconditioner_type )
        ! Schur-complement preconditioner
        gw_mixed_preconditioner = &
-           gw_mixed_schur_preconditioner_type(state%vector(igw_u)%get_function_space(), &
+           gw_mixed_schur_preconditioner_type(config, state%vector(igw_u)%get_function_space(), &
                                               state%vector(igw_p)%get_function_space(), &
                                               state%vector(igw_b)%get_function_space(), &
                                               gw_pressure_operator%get_Hb_lumped_inv(), &
                                               gw_pressure_solver)
     type is ( gw_mixed_diag_preconditioner_type )
        ! Diagonal preconditioner
-       gw_mixed_preconditioner = gw_mixed_diag_preconditioner_type(mesh)
+       gw_mixed_preconditioner = gw_mixed_diag_preconditioner_type(config, mesh)
     type is ( null_preconditioner_type )
        ! Null preconditioner
        gw_mixed_preconditioner = null_preconditioner_type()
@@ -497,7 +497,6 @@ contains
     use transpose_matrix_vector_kernel_mod, only: transpose_matrix_vector_kernel_type
     use sci_enforce_bc_kernel_mod,          only: enforce_bc_kernel_type
     use fs_continuity_mod,                  only: W0, W2, W3, Wtheta
-    use boundaries_config_mod,              only: limited_area
 
     implicit none
 
@@ -514,44 +513,32 @@ contains
     type( field_type )           :: rhs_p
     type(mesh_type), pointer     :: mesh => null()
 
-    ! Namelists
-    type(namelist_type), pointer :: base_mesh_nml
-    type(namelist_type), pointer :: timestepping_nml
-    type(namelist_type), pointer :: initial_temperature_nml
-    type(namelist_type), pointer :: gravity_wave_constants_nml
-    type(namelist_type), pointer :: io_nml
-
     ! Namelist parameters
-    character(len=str_def)       :: prime_mesh_name
-    real(kind=r_second)          :: dt
-    real(kind=r_def)             :: bvf_square
-    integer(kind=i_def)          :: b_space
+    character(str_def) :: prime_mesh_name
+    real(r_second)     :: dt
+    real(r_def)        :: bvf_square
+    integer(i_def)     :: b_space
+    logical(l_def)     :: limited_area
 
     ! Auxiliary constants to group invokes
-    real(kind=r_def)             :: const1, const2
-    integer(tik)                 :: id
+    real(kind=r_def) :: const1, const2
+    integer(tik)     :: id
 
-    if ( LPROF ) call start_timing( id, 'gravity_wave_alg' )
+    if ( LPROF ) call start_timing( id, 'gravity_wave_alg')
 
-    ! Pointers to namelists
-    timestepping_nml        => modeldb%configuration%get_namelist('timestepping')
-    initial_temperature_nml => modeldb%configuration%get_namelist('initial_temperature')
-    io_nml           => modeldb%configuration%get_namelist('io')
-
-    ! Obtain namelist parameters
-    call timestepping_nml%get_value( 'dt', dt )
-    call initial_temperature_nml%get_value( 'bvf_square', bvf_square )
+    dt           = modeldb%config%timestepping%dt()
+    bvf_square   = modeldb%config%initial_temperature%bvf_square()
+    limited_area = modeldb%config%boundaries%limited_area()
 
     !=== Do a single timestep ==============================================!
     mesh => wind%get_mesh()
-    div => get_div(mesh%get_id())
-    m3_inv => get_inverse_mass_matrix_fe(W3, mesh%get_id())
+    div => get_div(modeldb%config, mesh)
+    m3_inv => get_inverse_mass_matrix_fe(modeldb%config, mesh, W3)
 
     if ( limited_area ) then
-      base_mesh_nml           => modeldb%configuration%get_namelist('base_mesh')
-      gravity_wave_constants_nml => modeldb%configuration%get_namelist('gravity_wave_constants')
-      call base_mesh_nml%get_value( 'prime_mesh_name', prime_mesh_name )
-      call gravity_wave_constants_nml%get_value( 'b_space', b_space )
+
+      prime_mesh_name = modeldb%config%base_mesh%prime_mesh_name()
+      b_space         = modeldb%config%gravity_wave_constants%b_space()
 
       select case(b_space)
         case(b_space_w0)
@@ -615,14 +602,14 @@ contains
 
     ! Solve mixed system
     call log_event( "Gravity Wave: mixed solve:", LOG_LEVEL_INFO )
-    call copy_field( rdef_rhs_n%vector(igw_u), rhs_n%vector(igw_u))
-    call copy_field( rdef_rhs_n%vector(igw_p), rhs_n%vector(igw_p))
-    call copy_field( rdef_rhs_n%vector(igw_b), rhs_n%vector(igw_b))
+    call invoke( real_to_real_x( rhs_n%vector(igw_u), rdef_rhs_n%vector(igw_u)), &
+                 real_to_real_x( rhs_n%vector(igw_p), rdef_rhs_n%vector(igw_p)), &
+                 real_to_real_x( rhs_n%vector(igw_b), rdef_rhs_n%vector(igw_b)) )
     call state_inc%set_scalar(0.0_r_def)
-    call gw_mixed_solver%apply(state_inc, rhs_n)
-    call copy_field( state_inc%vector(igw_u), rdef_state_inc%vector(igw_u))
-    call copy_field( state_inc%vector(igw_p), rdef_state_inc%vector(igw_p))
-    call copy_field( state_inc%vector(igw_b), rdef_state_inc%vector(igw_b))
+    call gw_mixed_solver%apply(modeldb%config, state_inc, rhs_n)
+    call invoke( real_to_real_x( rdef_state_inc%vector(igw_u), state_inc%vector(igw_u)), &
+                 real_to_real_x( rdef_state_inc%vector(igw_p), state_inc%vector(igw_p)), &
+                 real_to_real_x( rdef_state_inc%vector(igw_b), state_inc%vector(igw_b)) )
     call state%axpy(1.0_r_def,rdef_state_inc)
 
     ! Return fields

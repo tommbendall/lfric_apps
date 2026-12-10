@@ -8,16 +8,33 @@
     <domain domain_ref="face"/>
     <axis axis_ref="vert_axis_half_levels"/>
   </grid>
+  <grid id="half_level_face_grid_cf">
+    <domain domain_ref="face_cf"/>
+    <axis axis_ref="vert_axis_half_levels"/>
+  </grid>
   <grid id="full_level_face_grid">
     <domain domain_ref="face"/>
+    <axis axis_ref="vert_axis_full_levels"/>
+  </grid>
+  <grid id="full_level_face_grid_cf">
+    <domain domain_ref="face_cf"/>
     <axis axis_ref="vert_axis_full_levels"/>
   </grid>
   <grid id="half_level_edge_grid">
     <domain domain_ref="edge"/>
     <axis axis_ref="vert_axis_half_levels"/>
   </grid>
+  <grid id="half_level_edge_grid_cf">
+    <domain domain_ref="edge_cf"/>
+    <axis axis_ref="vert_axis_half_levels"/>
+  </grid>
   <grid id="full_level_face_grid_aero_modes">
     <domain domain_ref="face"/>
+    <axis axis_ref="vert_axis_full_levels"/>
+    <axis axis_ref="aero_modes"/>
+  </grid>
+  <grid id="full_level_face_grid_aero_modes_cf">
+    <domain domain_ref="face_cf"/>
     <axis axis_ref="vert_axis_full_levels"/>
     <axis axis_ref="aero_modes"/>
   </grid>
@@ -26,8 +43,18 @@
     <axis axis_ref="vert_axis_full_levels"/>
     <axis axis_ref="sw_bands_aero_modes"/>
   </grid>
+  <grid id="full_level_face_grid_sw_bands_aero_modes_cf">
+    <domain domain_ref="face_cf"/>
+    <axis axis_ref="vert_axis_full_levels"/>
+    <axis axis_ref="sw_bands_aero_modes"/>
+  </grid>
   <grid id="full_level_face_grid_lw_bands_aero_modes">
     <domain domain_ref="face"/>
+    <axis axis_ref="vert_axis_full_levels"/>
+    <axis axis_ref="lw_bands_aero_modes"/>
+  </grid>
+  <grid id="full_level_face_grid_lw_bands_aero_modes_cf">
+    <domain domain_ref="face_cf"/>
     <axis axis_ref="vert_axis_full_levels"/>
     <axis axis_ref="lw_bands_aero_modes"/>
   </grid>
@@ -40,7 +67,7 @@
     <domain domain_ref="face"/>
     <axis axis_ref="vert_axis_full_levels"/>
     <axis axis_ref="photol_species"/>
-  </grid>  
+  </grid>
   <grid id="3D_monthly_grid">
     <domain domain_ref="face"/>
     <axis axis_ref="vert_axis_full_levels"/>
@@ -77,8 +104,18 @@
     <axis axis_ref="vert_axis_full_levels"/>
     <axis axis_ref="sw_bands"/>
   </grid>
+  <grid id="full_level_face_grid_sw_bands_cf">
+    <domain domain_ref="face_cf"/>
+    <axis axis_ref="vert_axis_full_levels"/>
+    <axis axis_ref="sw_bands"/>
+  </grid>
   <grid id="full_level_face_grid_lw_bands">
     <domain domain_ref="face"/>
+    <axis axis_ref="vert_axis_full_levels"/>
+    <axis axis_ref="lw_bands"/>
+  </grid>
+  <grid id="full_level_face_grid_lw_bands_cf">
+    <domain domain_ref="face_cf"/>
     <axis axis_ref="vert_axis_full_levels"/>
     <axis axis_ref="lw_bands"/>
   </grid>
@@ -101,6 +138,11 @@
     <axis axis_ref="snow_layers_and_tiles"/>
     <axis axis_ref="one_time_axis"/>
   </grid>
+  <grid id="one_time_seaice_grid">
+    <domain domain_ref="face"/>
+    <axis axis_ref="one_time_axis"/>
+    <axis axis_ref="sea_ice_categories"/>
+  </grid>
   <grid id="one_time_tile_grid">
     <domain domain_ref="face"/>
     <axis axis_ref="land_tiles"/>
@@ -113,6 +155,19 @@
   <grid id="random_seed_grid">
     <axis axis_ref="random_seed_size"/>
   </grid>
+  <grid id="stochastic_physics_grid">
+    <axis axis_ref="stph_spectral_dimensions"/>
+  </grid>
+  <grid id="scalar_grid_cf">
+    <axis axis_ref="scalar_axis"/>
+  </grid>
+  <grid id="random_seed_grid_cf">
+    <axis axis_ref="random_seed_size"/>
+  </grid>
+  <grid id="stochastic_physics_grid_cf">
+    <axis axis_ref="stph_spectral_dimensions"/>
+  </grid>
+
   <!-- Zoom filters -->
   <grid id="full_level_0_face_zoom">
     <domain domain_ref="face"/>

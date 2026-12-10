@@ -3,6 +3,8 @@
 # The file LICENCE, distributed with this code, contains details of the terms
 # under which the code may be used.
 ##############################################################################
+# Some content in this file was generated or refactored with assistance from
+# - Met Office GitHub Copilot Enterprise (Claude Opus 5.5); PR #958.
 #
 # Make file for jedi_lfric_interface model component
 # Targets provided our detailed below...
@@ -31,17 +33,34 @@ PROJECT_NAME = jedi_lfric_interface
 
 export PROFILE ?= fast-debug
 
+# Select option for PSyclone transformation. Select "none" for no transformation.
+export PSYCLONE_TRANSFORMATION ?= none
+
 export EXTERNAL_DYNAMIC_LIBRARIES = netcdff netcdf yaxt yaxt_c
 
 export PROJECT_DIR := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
 
+export EXTRA_ROSE_META = jules
+export META_DIR = $(WORKING_DIR)/../rose-meta
+export ROSE_META_DIRS = $(APPS_ROOT_DIR)/rose-meta $(META_DIR)
+
 export INTERNAL_DEPENDENCIES = $(CORE_ROOT_DIR)/infrastructure \
-                               $(APPS_ROOT_DIR)/science/gungho \
+                               $(CORE_ROOT_DIR)/components/inventory \
+                               $(CORE_ROOT_DIR)/components/science \
+                               $(CORE_ROOT_DIR)/components/driver \
                                $(CORE_ROOT_DIR)/components/lfric-xios \
-                               $(APPS_ROOT_DIR)/science/adjoint
+                               $(APPS_ROOT_DIR)/science/gungho
 
 META_VN       ?= HEAD
 META_FILE_DIR  = $(PROJECT_DIR)/rose-meta/$(PROJECT_NAME)/$(META_VN)
+
+# Check PSyclone transformation option is valid
+ifneq ("$(PSYCLONE_TRANSFORMATION)","none")
+  export OPTIMISATION_PATH ?= $(wildcard optimisation/$(PSYCLONE_TRANSFORMATION))
+  ifeq ("$(wildcard $(OPTIMISATION_PATH)/psykal/global.py)","")
+    $(error PSyclone transformation dir "$(PSYCLONE_TRANSFORMATION)" does not have a global.py script)
+  endif
+endif
 
 .PHONY: default
 default: unit-tests integration-tests
@@ -51,6 +70,7 @@ default: unit-tests integration-tests
 documentation doc docs: document-uml document-api
 	$(Q)echo > /dev/null
 
+include $(APPS_ROOT_DIR)/build/extract/extract_meta.mk
 include $(CORE_ROOT_DIR)/infrastructure/build/lfric.mk
 include $(PROJECT_DIR)/build/import.mk
 include $(INTERNAL_DEPENDENCIES:=/build/import.mk)
@@ -80,36 +100,32 @@ document-api: api-documentation
 #
 unit-tests/%: export BIN_DIR ?= $(PROJECT_DIR)/test
 unit-tests/%: export CXX_LINK = YES
-unit-tests/%: export FFLAGS += -D UNIT_TEST
-unit-tests/%: export IMPORT_PARTS = $(CORE_ROOT_DIR)/infrastructure \
-                                    $(CORE_ROOT_DIR)/components/science \
-                                    $(CORE_ROOT_DIR)/components/lfric-xios \
-                                    $(CORE_ROOT_DIR)/components/driver \
-                                    $(APPS_ROOT_DIR)/science/gungho
+unit-tests/%: export IMPORT_PARTS = $(INTERNAL_DEPENDENCIES)
 unit-tests/%: export META_FILE_DIR = rose-meta/jedi_lfric_interface/HEAD
+unit-tests/%: export PRE_PROCESS_MACROS+=UNIT_TEST
 unit-tests/%: export PROGRAMS = jedi_lfric_unit_tests
 unit-tests/%: export PROJECT = jedi_lfric
 unit-tests/%: export SOURCE_DIR = source
 unit-tests/%: export TEST_DIR = unit-test
 unit-tests/%: export WORKING_DIR := $(WORKING_DIR)/unit-tests
-unit-tests: unit-tests/run
+unit-tests: extract_meta unit-tests/run
+unit-tests/build: extract_meta unit-tests/build
 
 
 ##############################################################################
 # Integration tests
 #
 integration-tests/%: export BIN_DIR      ?= $(PROJECT_DIR)/test
-integration-tests/%: export FFLAGS       += -DINT_TEST
-integration-tests/%: export IMPORT_PARTS  = $(CORE_ROOT_DIR)/infrastructure \
-                                            $(CORE_ROOT_DIR)/components/science \
-                                            $(APPS_ROOT_DIR)/science/gungho
+integration-tests/%: export PRE_PROCESS_MACROS += INT_TEST
+integration-tests/%: export IMPORT_PARTS  = $(INTERNAL_DEPENDENCIES)
 integration-tests/%: export META_FILE_DIR = rose-meta/jedi_lfric_interface/HEAD
 integration-tests/%: export PROGRAMS = jedi_lfric_integration_tests
 integration-tests/%: export PROJECT       = $(PROJECT_NAME)
 integration-tests/%: export SOURCE_DIR    = source
 integration-tests/%: export TEST_DIR      = integration-test
 integration-tests/%: export WORKING_DIR  := $(WORKING_DIR)/integration-tests
-integration-tests: integration-tests/run
+integration-tests: extract_meta integration-tests/run
+integration-tests/build: extract_meta integration-tests/build
 
 
 ##############################################################################
