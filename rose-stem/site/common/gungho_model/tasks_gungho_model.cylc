@@ -179,6 +179,32 @@
         "plot_str": "baroclinic.py $NODAL_DATA_DIR/lfric_diag.nc $PLOT_DIR dcmip dry surface_pressure_temperature",
     }) %}
 
+{% elif task_ns.conf_name == "baroclinic-tr_bdf2_gamma0p25-C24_MG" %}
+
+    {% do task_dict.update({
+        "opt_confs": ["baroclinic", "tr_bdf2", "tr_bdf2_gamma0p25"],
+        "resolution": "C24_MG",
+        "DT": 3600,
+        "threads": 4,
+        "mpi_parts": 6,
+        "tsteps": 240,
+        "kgo_checks": [],
+        "plot_str": "baroclinic.py $NODAL_DATA_DIR/lfric_diag.nc $PLOT_DIR dcmip dry surface_pressure_temperature",
+    }) %}
+
+{% elif task_ns.conf_name == "baroclinic-tr_bdf2_gamma0p4-C24_MG" %}
+
+    {% do task_dict.update({
+        "opt_confs": ["baroclinic", "tr_bdf2", "tr_bdf2_gamma0p4"],
+        "resolution": "C24_MG",
+        "DT": 3600,
+        "threads": 4,
+        "mpi_parts": 6,
+        "tsteps": 240,
+        "kgo_checks": [],
+        "plot_str": "baroclinic.py $NODAL_DATA_DIR/lfric_diag.nc $PLOT_DIR dcmip dry surface_pressure_temperature",
+    }) %}
+
 {% elif task_ns.conf_name == "baroclinic-no_io-C24_MG" %}
 
     {% do task_dict.update({

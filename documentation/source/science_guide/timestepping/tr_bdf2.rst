@@ -87,7 +87,10 @@ The parameters :math:`\gamma_2` and :math:`\gamma_3` are given by
    \gamma_2 = \frac{1-2\gamma}{2(1-\gamma)}, \qquad
    \gamma_3 = \frac{1-\gamma_2}{2\gamma}.
 
-GungHo takes :math:`\gamma=1-\sqrt{2}/2\approx 0.293`, which gives
+The scheme is second-order accurate and L-stable for any
+:math:`0<\gamma<1/2`, and :math:`\gamma` can be set by the user. The standard
+choice is :math:`\gamma=1-\sqrt{2}/2\approx 0.293`, the only value for which
+the two stages have the same implicit weight. This gives
 :math:`\gamma_2=1-\sqrt{2}/2\approx 0.293` and
 :math:`\gamma_3=(1+\sqrt{2})/2\approx 1.207`. The TR stage has an effective
 timestep length of :math:`2\gamma\Delta t\approx 0.586\Delta t`, while the

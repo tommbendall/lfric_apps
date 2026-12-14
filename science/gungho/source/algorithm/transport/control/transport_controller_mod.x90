@@ -43,7 +43,7 @@ module transport_controller_mod
                                             get_face_selector_ns
   use transport_constants_mod,        only: get_detj_at_w3_r_tran
   use dycore_constants_mod,           only: stepper_siqn, stepper_tr,          &
-                                            stepper_bdf2, stepper_rk, gamma
+                                            stepper_bdf2, stepper_rk
 
   ! Transport objects
   use flux_precomputations_alg_mod,   only: flux_precomputations_type
@@ -65,6 +65,7 @@ module transport_controller_mod
   ! Config
   use departure_points_config_mod,    only: share_stencil_extent
   use transport_config_mod,           only: dep_pt_stencil_extent
+  use timestepping_config_mod,        only: tr_bdf2_gamma
 
   implicit none
 
@@ -239,10 +240,10 @@ contains
       dt_rtran = real(model_clock%get_seconds_per_step(), r_tran)
     case (stepper_tr)
       dt_rtran = real(model_clock%get_seconds_per_step(), r_tran)
-      dt_rtran = 2.0_r_tran*real(gamma, r_tran)*dt_rtran
+      dt_rtran = 2.0_r_tran*real(tr_bdf2_gamma, r_tran)*dt_rtran
     case (stepper_bdf2)
       dt_rtran = real(model_clock%get_seconds_per_step(), r_tran)
-      dt_rtran = (1.0_r_tran - 2.0_r_tran*real(gamma, r_tran))*dt_rtran
+      dt_rtran = (1.0_r_tran - 2.0_r_tran*real(tr_bdf2_gamma, r_tran))*dt_rtran
     case default
       call log_event( "Unknown stepper passed to transport_controller " //     &
                       "initialise method", LOG_LEVEL_ERROR )

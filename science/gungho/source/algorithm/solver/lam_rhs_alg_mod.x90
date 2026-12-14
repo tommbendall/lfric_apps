@@ -17,14 +17,14 @@ module lam_rhs_alg_mod
   use sci_enforce_bc_kernel_mod,   only: enforce_bc_kernel_type
   use timing_mod,                  only: start_timing, stop_timing, tik, LPROF
   use derived_config_mod,          only: bundle_size
+  use timestepping_config_mod,     only: tr_bdf2_gamma
   use si_operators_alg_mod,        only: get_rho_at_u
   use sci_fem_constants_mod,       only: get_im3_div_fe
   use dycore_constants_mod,        only: get_w2_mass_matrix,                   &
                                          w2_si_matrix,                         &
                                          stepper_siqn,                         &
                                          stepper_tr,                           &
-                                         stepper_bdf2,                         &
-                                         gamma
+                                         stepper_bdf2
   use limited_area_constants_mod,  only: get_mask_fe
   use fs_continuity_mod,           only: W2, W3, Wtheta
   use field_mod,                   only: field_type
@@ -133,7 +133,7 @@ contains
     case (stepper_siqn)
       tau_r_dt = tau_r*dt
     case (stepper_tr)
-      tau_r_dt = 2.0_r_def*gamma*dt
+      tau_r_dt = 2.0_r_def*tr_bdf2_gamma*dt
     case (stepper_bdf2)
       tau_r_dt = dt
     end select
