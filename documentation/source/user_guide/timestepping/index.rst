@@ -71,6 +71,11 @@ inner loop calls the implicit forcing terms and the linear solver.
   the first transport uses the transporting wind of the TR stage, so is only
   done once per timestep, and no density predictor is applied before the second
   transport. See :ref:`science_guide_timestepping_tr_bdf2`.
+* ``tr_bdf2_gamma``: the parameter :math:`\gamma` of TR-BDF2, with
+  :math:`0<\gamma<1/2`. The TR stage has length :math:`2\gamma\Delta t` and
+  the BDF2 stage :math:`(1-2\gamma)\Delta t`. The standard value is
+  :math:`1-\sqrt{2}/2` (``0.2928932188134524``), for which the two stages have
+  the same implicit weight.
 * ``tr_bdf2_tr_physics``: if true, the fast physics is also called in each
   outer iteration of the TR stage, over the length of the TR stage. The
   stochastic physics is not called in the TR stage. This requires

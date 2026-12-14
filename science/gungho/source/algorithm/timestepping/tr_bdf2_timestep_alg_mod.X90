@@ -123,8 +123,9 @@ module tr_bdf2_timestep_alg_mod
   ! Pointers
   use sci_fem_constants_mod,      only: get_mass_matrix_fe,                    &
                                         get_mass_matrix_fv
-  use dycore_constants_mod,       only: stepper_tr,                            &
-                                        stepper_bdf2, gamma, gamma2, gamma3
+  use dycore_constants_mod,       only: stepper_tr, stepper_bdf2,              &
+                                        get_tr_bdf2_gamma2,                    &
+                                        get_tr_bdf2_gamma3
 
   ! Configuration options
   use aerosol_config_mod,         only: glomap_mode_dust_and_clim,             &
@@ -814,6 +815,7 @@ contains
     logical(kind=l_def)              :: tr_bdf2_intermediate_cheap
     logical(kind=l_def)              :: bdf_density_predictor
     real(kind=r_def)                 :: one_minus_gamma3
+    real(kind=r_def)                 :: gamma, gamma2, gamma3
     integer(kind=i_def)              :: tr_bdf2_first_guess
     logical(kind=l_def)              :: tr_bdf2_bdf_physics
     logical(kind=l_def)              :: tr_bdf2_tr_physics
@@ -865,6 +867,9 @@ contains
         == tr_bdf2_transport_intermediate                                      &
         .and. self%config%transport%use_density_predictor()                    &
     )
+    gamma = self%config%timestepping%tr_bdf2_gamma()
+    gamma2 = get_tr_bdf2_gamma2()
+    gamma3 = get_tr_bdf2_gamma3()
     one_minus_gamma3 = 1.0_r_def - gamma3
     tr_bdf2_first_guess = self%config%timestepping%tr_bdf2_first_guess()
     tr_bdf2_bdf_physics = (                                                    &

@@ -11,7 +11,8 @@ module adj_transport_controller_mod
   use adj_substep_transport_alg_mod, only: adj_substep_transport_alg
   use constants_mod,                 only: i_def, r_tran, l_def
   use dycore_constants_mod,          only: stepper_siqn, stepper_tr, &
-                                           stepper_bdf2, stepper_rk, gamma
+                                           stepper_bdf2, stepper_rk
+  use timestepping_config_mod,       only: tr_bdf2_gamma
   use field_mod,                     only: field_type
   use log_mod,                       only: log_event, &
                                            LOG_LEVEL_ERROR
@@ -92,10 +93,10 @@ module adj_transport_controller_mod
       dt_rtran = real(model_clock%get_seconds_per_step(), r_tran)
     case (stepper_tr)
       dt_rtran = real(model_clock%get_seconds_per_step(), r_tran)
-      dt_rtran = 2.0_r_tran*real(gamma, r_tran)*dt_rtran
+      dt_rtran = 2.0_r_tran*real(tr_bdf2_gamma, r_tran)*dt_rtran
     case (stepper_bdf2)
       dt_rtran = real(model_clock%get_seconds_per_step(), r_tran)
-      dt_rtran = (1.0_r_tran - 2.0_r_tran*real(gamma, r_tran))*dt_rtran
+      dt_rtran = (1.0_r_tran - 2.0_r_tran*real(tr_bdf2_gamma, r_tran))*dt_rtran
     case default
       call log_event( "Unknown stepper passed to adj_pert_wind_ls_rho " //     &
                       "transport controller initialise method", LOG_LEVEL_ERROR )

@@ -81,14 +81,6 @@ module dycore_constants_mod
   integer(kind=i_def), parameter, public :: stepper_bdf2 = 4
   integer(kind=i_def), parameter, public :: stepper_rk = 1
 
-  ! TR-BDF2 gamma values
-  ! gamma = 1 - 0.5*sqrt(2)
-  real(kind=r_def), parameter, public :: gamma = 0.2928932188134524_r_def
-  real(kind=r_def), parameter, public :: gamma2 =                              &
-          0.5_r_def*(1.0_r_def - 2.0_r_def*gamma)/(1.0_r_def - gamma)
-  real(kind=r_def), parameter, public :: gamma3 =                              &
-          0.5_r_def*(1.0_r_def - gamma)/gamma
-
   ! ========================================================================== !
   ! Public functions for accessing the module contents
   ! ========================================================================== !
@@ -98,12 +90,49 @@ module dycore_constants_mod
   public :: get_vert_coriolis
   public :: get_geopotential
   public :: get_w2_mass_matrix
+  public :: get_tr_bdf2_gamma2
+  public :: get_tr_bdf2_gamma3
 
 contains
 
   ! ========================================================================== !
   ! GETTERS
   ! ========================================================================== !
+
+  !> @brief Returns the implicit weight of the BDF2 stage of TR-BDF2
+  !> @details The BDF2 stage solves
+  !!          X^{n+1} + gamma2*dt*F[X^{n+1}] = (1-gamma3)*X^n + gamma3*X^m,
+  !!          where X^m is the state at the end of the TR stage, at time
+  !!          (n+2*gamma)*dt. This is second-order accurate for any gamma in
+  !!          (0, 1/2), and gamma2 = gamma when gamma = 1 - 1/sqrt(2).
+  !> @return The BDF2 implicit weight gamma2
+  function get_tr_bdf2_gamma2() result(gamma2)
+
+    use timestepping_config_mod, only: tr_bdf2_gamma
+
+    implicit none
+
+    real(kind=r_def) :: gamma2
+
+    gamma2 = 0.5_r_def*(1.0_r_def - 2.0_r_def*tr_bdf2_gamma)                  &
+             / (1.0_r_def - tr_bdf2_gamma)
+
+  end function get_tr_bdf2_gamma2
+
+  !> @brief Returns the weight of the TR solution in the BDF2 stage of TR-BDF2
+  !> @details See get_tr_bdf2_gamma2 for the form of the BDF2 stage.
+  !> @return The weight gamma3 of the TR-stage solution X^m
+  function get_tr_bdf2_gamma3() result(gamma3)
+
+    use timestepping_config_mod, only: tr_bdf2_gamma
+
+    implicit none
+
+    real(kind=r_def) :: gamma3
+
+    gamma3 = 0.25_r_def / (tr_bdf2_gamma*(1.0_r_def - tr_bdf2_gamma))
+
+  end function get_tr_bdf2_gamma3
 
   !> @brief Returns the Coriolis operator
   !> @param[in] mesh_id The ID of the mesh to get the object for
@@ -295,7 +324,7 @@ contains
                                       only: operator_setval_c_kernel_type,     &
                                             operator_setval_x_kernel_type,     &
                                             operator_x_plus_ay_kernel_type
-    use timestepping_config_mod,      only: tau_u
+    use timestepping_config_mod,      only: tau_u, tr_bdf2_gamma
 
     implicit none
 
@@ -458,7 +487,7 @@ contains
       case (stepper_siqn, stepper_bdf2)
         dt_to_use = dt_stored
       case (stepper_tr)
-        dt_to_use = dt_stored * 2.0_r_def * gamma
+        dt_to_use = dt_stored * 2.0_r_def * tr_bdf2_gamma
       end select
 
       ! Each matrix is built on a previous matrix. Generally either all three
@@ -559,10 +588,10 @@ contains
             const = tau_u * real(dt_stored, r_def)
           case (stepper_tr)
             ! tau_u = gamma
-            const = gamma * real(dt_stored, r_def)
+            const = tr_bdf2_gamma * real(dt_stored, r_def)
           case (stepper_bdf2)
             ! tau_u = gamma2
-            const = gamma2 * real(dt_stored, r_def)
+            const = get_tr_bdf2_gamma2() * real(dt_stored, r_def)
           end select
         else
           const = 0.0_r_def

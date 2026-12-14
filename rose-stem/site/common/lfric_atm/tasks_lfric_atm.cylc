@@ -135,6 +135,34 @@
         "plot_str": "plot_map.py $NODAL_DATA_DIR/lfric_diagnostics.nc  $PLOT_DIR",
     }) %}
 
+{% elif task_ns.conf_name == "nwp_gal10-tr_bdf2_gamma0p25-C12" %}
+
+    {% do task_dict.update({
+        "opt_confs": ["tr_bdf2", "tr_bdf2_gamma0p25", "um_dump"],
+        "resolution": "C12",
+        "DT": 1800,
+        "tsteps": 144,
+        "crun": 2,
+        "crun_compare": false,
+        "mpi_parts": 6,
+        "kgo_checks": [],
+        "plot_str": "plot_map.py $NODAL_DATA_DIR/lfric_diagnostics.nc  $PLOT_DIR",
+    }) %}
+
+{% elif task_ns.conf_name == "nwp_gal10-tr_bdf2_gamma0p4-C12" %}
+
+    {% do task_dict.update({
+        "opt_confs": ["tr_bdf2", "tr_bdf2_gamma0p4", "um_dump"],
+        "resolution": "C12",
+        "DT": 1800,
+        "tsteps": 144,
+        "crun": 2,
+        "crun_compare": false,
+        "mpi_parts": 6,
+        "kgo_checks": [],
+        "plot_str": "plot_map.py $NODAL_DATA_DIR/lfric_diagnostics.nc  $PLOT_DIR",
+    }) %}
+
 {% elif task_ns.conf_name == "nwp_gal10-tr_bdf2_bdf_physics-C12" %}
 
     {% do task_dict.update({

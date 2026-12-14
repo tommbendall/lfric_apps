@@ -26,8 +26,8 @@ module bdf2_physics_alg_mod
   use sci_field_bundle_builtins_mod,                                           &
                                  only: add_bundle, clone_bundle,               &
                                        set_bundle_scalar
-  use dycore_constants_mod,      only: gamma
   use cloud_config_mod,          only: scheme, scheme_pc2, cld_fsd_hill
+  use timestepping_config_mod,   only: tr_bdf2_gamma
   use section_choice_config_mod, only: cloud, cloud_um,                        &
                                        radiation, radiation_socrates
 #ifdef UM_PHYSICS
@@ -164,7 +164,7 @@ contains
     logical(kind=l_def) :: use_pc2, use_radiation
     real(kind=r_def)    :: weight_tr, weight_bdf, dt_tr, dt_bdf
 
-    weight_tr = 2.0_r_def*gamma
+    weight_tr = 2.0_r_def*tr_bdf2_gamma
     weight_bdf = 1.0_r_def - weight_tr
     dt_tr = weight_tr*dt
     dt_bdf = weight_bdf*dt
