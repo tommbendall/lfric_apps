@@ -20,13 +20,10 @@ class UpgradeError(Exception):
 
 """
 Copy this template and complete to add your macro
-
 class vnXX_txxx(MacroUpgrade):
     # Upgrade macro for <TICKET> by <Author>
-
     BEFORE_TAG = "vnX.X"
     AFTER_TAG = "vnX.X_txxx"
-
     def upgrade(self, config, meta_config=None):
         # Add settings
         return config, self.reports
@@ -48,4 +45,19 @@ class vn32_txxx(MacroUpgrade):
             self.change_setting_value(config, section, "'none'")
         elif value == ".true.":
             self.change_setting_value(config, section, "'original'")
+
+class vn32_t699(MacroUpgrade):
+    """Upgrade macro for ticket #699 by thomas.melvin."""
+
+    BEFORE_TAG = "vn3.2"
+    AFTER_TAG = "vn3.2_t699"
+
+    def upgrade(self, config, meta_config=None):
+        # Commands From: rose-meta/lfric-gungho
+        """Add native_w2_wind_transport to namelist transport"""
+        self.add_setting(
+            config,
+            ["namelist:transport", "native_w2_wind_transport"],
+            ".false.",
+
         return config, self.reports
