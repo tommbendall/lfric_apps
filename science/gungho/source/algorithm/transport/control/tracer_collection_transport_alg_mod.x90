@@ -7,6 +7,7 @@
 
 module tracer_collection_transport_mod
 
+  use config_mod,                     only: config_type
   use constants_mod,                  only: r_def, i_def, r_tran
   use extrusion_mod,                  only: SHIFTED
   use field_mod,                      only: field_type
@@ -19,6 +20,7 @@ module tracer_collection_transport_mod
   use log_mod,                        only: log_event,                         &
                                             LOG_LEVEL_ERROR,                   &
                                             LOG_LEVEL_DEBUG
+  use log_scalar_alg_mod,             only: log_scalar_minmax
   use mesh_mod,                       only: mesh_type
   use mesh_collection_mod,            only: mesh_collection
   use transport_controller_mod,       only: transport_controller_type
@@ -45,6 +47,7 @@ contains
   !> @brief Central routine for transporting a field collection of tracers.
   !> @details Performs a whole transport time step for a field collection of
   !!          tracers, for instance the cloud fields.
+  !> @param[in]     config             Application namelist configuration
   !> @param[in,out] fields_out         Tracer field collection after transport
   !> @param[in]     fields_in          Tracer field collection before transport
   !> @param[in,out] transport_controller
@@ -52,13 +55,14 @@ contains
   !!                                   transport counter and precomputations
   !> @param[in,out] transport_metadata Contains the configuration options for
   !!                                   transporting these fields
-  subroutine tracer_collection_transport_alg(fields_out, fields_in,            &
+  subroutine tracer_collection_transport_alg(config, fields_out, fields_in,    &
                                              transport_controller,             &
                                              transport_metadata)
 
     implicit none
 
     ! Arguments
+    type(config_type),               intent(in)    :: config
     type(field_collection_type),     intent(inout) :: fields_out
     type(field_collection_type),     intent(in)    :: fields_in
     type(transport_controller_type), intent(inout) :: transport_controller
@@ -75,6 +79,7 @@ contains
     type(field_type),            pointer :: single_field_in
 
     integer(kind=i_def) :: equation_form
+    logical             :: log_age_of_air
 
     ! If performing advective transport in the first outer loop, then the
     ! transport metadata needs setting here to make that choice
@@ -103,6 +108,15 @@ contains
                 "Advecting "//  trim(single_field_in%get_name()),              &
                 LOG_LEVEL_DEBUG                                                &
         )
+
+        ! Both names are logged as it is unclear which is the age-of-air field
+        log_age_of_air = ( trim(single_field_in%get_name()) == 'ageofair' .or. &
+                           trim(single_field_in%get_name()) == 'age_of_air' )
+        if (log_age_of_air) then
+          call log_scalar_minmax(config, trim(single_field_in%get_name())//    &
+                                 ' before tracer_collection_transport',        &
+                                 single_field_in)
+        end if
 
         ! -------------------------------------------------------------------- !
         ! Transport depending on equation
@@ -150,6 +164,12 @@ contains
           )
 
         end select
+
+        if (log_age_of_air) then
+          call log_scalar_minmax(config, trim(single_field_out%get_name())//   &
+                                 ' after tracer_collection_transport',         &
+                                 single_field_out)
+        end if
       end do ! if ( .not. iterator%has_next() ) exit
     end if ! fields_in%get_length() > 0
 

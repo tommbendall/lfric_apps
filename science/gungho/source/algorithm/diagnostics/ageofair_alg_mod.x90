@@ -8,11 +8,13 @@
 module ageofair_alg_mod
 
   use clock_mod,                      only: clock_type
+  use config_mod,                     only: config_type
   use constants_mod,                  only: r_def
   use field_mod,                      only: field_type
   use timing_mod,                     only: start_timing, stop_timing, &
                                             tik, LPROF
   use ageofair_kernel_mod,            only: ageofair_kernel_type
+  use log_scalar_alg_mod,             only: log_scalar_minmax
   use transport_config_mod,           only: ageofair_reset_level
 
   implicit none
@@ -39,12 +41,14 @@ contains
 
   !===========================================================================!
   !> @details Algorithm to update age-of-air tracer field
+  !> @param[in]         config              Application namelist configuration
   !> @param[in,out]     ageofair            Age-of-air tracer field
   !> @param[in]         clock               The model clock
-  subroutine ageofair_update( ageofair, clock )
+  subroutine ageofair_update( config, ageofair, clock )
 
     implicit none
 
+    type(config_type), intent(in)   :: config
     type(field_type), intent(inout) :: ageofair
     class(clock_type), intent(in)   :: clock
 
@@ -54,6 +58,8 @@ contains
 
     if ( LPROF ) call start_timing( id, 'dynamics.ageofair' )
 
+    call log_scalar_minmax(config, 'ageofair start of ageofair_update', ageofair)
+
     dt = real(clock%get_seconds_per_step(), r_def)
 
     ! Add dt to all levels of ageofair
@@ -62,6 +68,8 @@ contains
                  inc_X_plus_bY(ageofair,dt,ones), &
                  ! Set levels nearest the surface to be zero in ageofair field
                  ageofair_kernel_type(ageofair,ageofair_reset_level) )
+
+    call log_scalar_minmax(config, 'ageofair end of ageofair_update', ageofair)
 
     if ( LPROF ) call stop_timing( id, 'dynamics.ageofair' )
 
