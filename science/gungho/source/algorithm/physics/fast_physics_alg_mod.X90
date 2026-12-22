@@ -60,6 +60,7 @@ module fast_physics_alg_mod
   use sci_field_bundle_builtins_mod, &
                             only: clone_bundle
   use field_collection_mod, only: field_collection_type
+  use log_scalar_alg_mod,   only: log_scalar_minmax
   ! Moisture species
   use mr_indices_mod,       only: nummr, imr_v, imr_cl, imr_ci,                &
                                   imr_s, imr_r, imr_g
@@ -228,6 +229,7 @@ contains
     type( field_type), pointer :: theta_star => null()
     type( field_type), pointer :: u_star => null()
     type( field_type), pointer :: exner_in_wth => null()
+    type( field_type), pointer :: age_of_air => null()
 
     ! Flag to indicate that moisture mixing ratio fields are being used
     logical(kind=l_def) :: use_moisture
@@ -241,6 +243,12 @@ contains
     integer(tik)   :: id
 
     if ( LPROF ) call start_timing( id, 'fast_physics' )
+
+    if ( outer == outer_iterations ) then
+      call chemistry_fields%get_field('age_of_air', age_of_air)
+      call log_scalar_minmax(config, 'age_of_air start of fast_physics',       &
+                             age_of_air)
+    end if
 
     use_moisture = ( moisture_formulation /= moisture_formulation_dry )
 #ifdef UM_PHYSICS
@@ -530,6 +538,11 @@ contains
       if (write_conservation_diag .and. outer == outer_iterations) then
         call moisture_conservation_alg( config, rho, mr, 'After fast' )
       end if
+    end if
+
+    if ( outer == outer_iterations ) then
+      call log_scalar_minmax(config, 'age_of_air end of fast_physics',         &
+                             age_of_air)
     end if
 
     if ( LPROF ) call stop_timing( id, 'fast_physics' )
