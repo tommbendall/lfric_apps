@@ -601,6 +601,7 @@ contains
                                               substep_transport_adaptive,      &
                                               splitting
     use transport_enumerated_types_mod, only: splitting_strang_vhv
+    use split_transport_utils_mod,      only: get_dry_config
 
     implicit none
 
@@ -646,6 +647,12 @@ contains
           ffsl_unity_3d .and. adjust_vhv_wind                                  &
           .and. .not. fixed_multiple_substeps                                  &
       )
+
+      ! Reset reference splitting if it has changed
+      if (self%reference_splitting /= splitting_strang_vhv                     &
+          .and. splitting(get_dry_config()) == splitting_strang_vhv) then
+        self%reference_splitting = splitting_strang_vhv
+      end if
 
       if (perform_watkins) then
         if (self%reference_splitting /= splitting_strang_vhv) then
