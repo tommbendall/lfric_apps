@@ -1908,8 +1908,14 @@ contains
     call stage_tracers_bdf%clear()
 
     if (transport_ageofair) then
+      if (use_wavedynamics) then
+        call check_total_dry_flux(                                             &
+            self%config, self%total_dry_flux, self%state_dag(igh_d),           &
+            self%state_bdf(igh_d), self%rhs_adv(igh_d), self%state(igh_d)      &
+        )
+      end if
       call con_tracer_last_outer%get_field('ageofair', ageofair)
-      call ageofair_update(self%config, ageofair, model_clock)
+      call ageofair_update(ageofair, model_clock)
     end if
 
     !---------------------------------------------------------------------------
@@ -2124,6 +2130,82 @@ contains
     end if
 
   end subroutine setup_stage_tracers
+
+  !=============================================================================
+  !> @brief Checks that the total dry flux used to transport the whole-timestep
+  !!        tracers is consistent with the dry density, by logging the
+  !!        relative differences between the density that it implies and the
+  !!        densities after transport and at the end of the time step.
+  !> @param[in] config         Application namelist configuration
+  !> @param[in] total_dry_flux Dry flux used to transport tracers (includes dt)
+  !> @param[in] rho_ref        Reference dry density for tracer transport
+  !> @param[in] rho_bdf        Dry density at the start of the BDF2 stage
+  !> @param[in] rho_adv_inc    Transport increment to the BDF2 dry density
+  !> @param[in] rho_final      Dry density at the end of the time step
+  subroutine check_total_dry_flux(                                             &
+      config, total_dry_flux, rho_ref, rho_bdf, rho_adv_inc, rho_final         &
+  )
+
+    use fv_difference_3d_kernel_mod, only: fv_difference_3d_kernel_type
+    use log_scalar_alg_mod,          only: log_scalar_minmax
+    use transport_constants_mod,     only: get_detj_at_w3_r_tran
+
+    implicit none
+
+    type(config_type),       intent(in) :: config
+    type(r_tran_field_type), intent(in) :: total_dry_flux
+    type(field_type),        intent(in) :: rho_ref
+    type(field_type),        intent(in) :: rho_bdf
+    type(field_type),        intent(in) :: rho_adv_inc
+    type(field_type),        intent(in) :: rho_final
+
+    type(mesh_type),         pointer :: mesh
+    type(r_tran_field_type), pointer :: detj_w3
+    type(r_tran_field_type)          :: rho_ref_rtran
+    type(r_tran_field_type)          :: flux_difference
+    type(r_tran_field_type)          :: mass_implied
+    type(field_type)                 :: rho_implied
+    type(field_type)                 :: rho_after_adv
+    type(field_type)                 :: rel_diff_adv
+    type(field_type)                 :: rel_diff_final
+
+    mesh => rho_ref%get_mesh()
+    detj_w3 => get_detj_at_w3_r_tran(config, mesh)
+
+    call rho_ref_rtran%initialise(rho_ref%get_function_space())
+    call flux_difference%initialise(rho_ref%get_function_space())
+    call mass_implied%initialise(rho_ref%get_function_space())
+    call rho_implied%initialise(rho_ref%get_function_space())
+    call rho_after_adv%initialise(rho_ref%get_function_space())
+    call rel_diff_adv%initialise(rho_ref%get_function_space())
+    call rel_diff_final%initialise(rho_ref%get_function_space())
+
+    ! Implied density, as computed in the flux precomputations:
+    ! rho_implied = (rho_ref*detj - difference(total_dry_flux)) / detj
+    call invoke(                                                               &
+        real_to_real_X(rho_ref_rtran, rho_ref),                                &
+        fv_difference_3d_kernel_type(flux_difference, total_dry_flux),         &
+        X_times_Y(mass_implied, rho_ref_rtran, detj_w3),                       &
+        inc_X_minus_Y(mass_implied, flux_difference),                          &
+        inc_X_divideby_Y(mass_implied, detj_w3),                               &
+        real_to_real_X(rho_implied, mass_implied),                             &
+        X_plus_Y(rho_after_adv, rho_bdf, rho_adv_inc),                         &
+        X_minus_Y(rel_diff_adv, rho_implied, rho_after_adv),                   &
+        inc_X_divideby_Y(rel_diff_adv, rho_after_adv),                         &
+        X_minus_Y(rel_diff_final, rho_implied, rho_final),                     &
+        inc_X_divideby_Y(rel_diff_final, rho_final)                            &
+    )
+
+    call log_scalar_minmax(                                                    &
+        config, 'total_dry_flux check: rel diff to rho after transport',       &
+        rel_diff_adv                                                           &
+    )
+    call log_scalar_minmax(                                                    &
+        config, 'total_dry_flux check: rel diff to rho at end of step',        &
+        rel_diff_final                                                         &
+    )
+
+  end subroutine check_total_dry_flux
 
 
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!

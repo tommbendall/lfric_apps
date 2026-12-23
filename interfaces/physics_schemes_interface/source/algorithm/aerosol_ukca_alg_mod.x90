@@ -78,7 +78,6 @@ contains
     use timing_mod,                    only: start_timing, stop_timing, &
                                              tik, LPROF
     use log_mod,                       only: log_event, LOG_LEVEL_DEBUG
-    use log_scalar_alg_mod,            only: log_scalar_minmax
 
     use chemistry_config_mod,          only: chem_scheme,                      &
                                              chem_scheme_strattrop,            &
@@ -861,8 +860,6 @@ contains
     call chemistry_fields%get_field('so3',so3)
     call chemistry_fields%get_field('passive_o3',passive_o3)
     call chemistry_fields%get_field('age_of_air',age_of_air)
-    call log_scalar_minmax(config, 'age_of_air start of aerosol_ukca_alg',     &
-                           age_of_air)
 
     ! Aerochem fields
     call chemistry_fields%get_field('h2o2_limit', h2o2_limit)
@@ -1665,9 +1662,6 @@ contains
 
       if ( LPROF ) call stop_timing( id_diags, 'diags.ukca' )
     end if      ! write diag
-
-    call log_scalar_minmax(config, 'age_of_air end of aerosol_ukca_alg',       &
-                           age_of_air)
 
     nullify( mesh )
 

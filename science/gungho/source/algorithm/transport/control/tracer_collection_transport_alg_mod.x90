@@ -109,9 +109,7 @@ contains
                 LOG_LEVEL_DEBUG                                                &
         )
 
-        ! Both names are logged as it is unclear which is the age-of-air field
-        log_age_of_air = ( trim(single_field_in%get_name()) == 'ageofair' .or. &
-                           trim(single_field_in%get_name()) == 'age_of_air' )
+        log_age_of_air = ( trim(single_field_in%get_name()) == 'ageofair' )
         if (log_age_of_air) then
           call log_scalar_minmax(config, trim(single_field_in%get_name())//    &
                                  ' before tracer_collection_transport',        &

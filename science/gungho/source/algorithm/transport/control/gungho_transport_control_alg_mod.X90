@@ -721,12 +721,22 @@ contains
                   con_tracer_last_outer, con_tracer_last_outer_after_slow,     &
                   aerosol_transport_controller, transport_metadata             &
           )
+          if (transport_ageofair) then
+            call log_tracer_wind_and_flux(                                     &
+                    config, aerosol_transport_controller, transport_metadata   &
+            )
+          end if
         else
           call tracer_collection_transport_alg(                                &
                   config,                                                      &
                   con_tracer_last_outer, con_tracer_last_outer_after_slow,     &
                   transport_controller, transport_metadata                     &
           )
+          if (transport_ageofair) then
+            call log_tracer_wind_and_flux(                                     &
+                    config, transport_controller, transport_metadata           &
+            )
+          end if
         end if
       end if
     end if
@@ -769,6 +779,68 @@ contains
     if ( LPROF ) call stop_timing( id_cont, 'dynamics.transport' )
 
   end subroutine gungho_transport_control_alg
+
+  !=============================================================================
+  !> @brief Logs the transporting wind and the total dry flux used to transport
+  !!        a collection of tracers, for debugging the age-of-air tracer.
+  !> @param[in]     config               Application namelist configuration
+  !> @param[in,out] transport_controller Controller used to transport tracers
+  !> @param[in]     transport_metadata   Metadata of the transported tracers
+  subroutine log_tracer_wind_and_flux(config, transport_controller,            &
+                                      transport_metadata)
+
+    use log_w2_alg_mod,                 only: log_w2_minmax
+    use transport_enumerated_types_mod, only: equation_form_conservative,      &
+                                              equation_form_consistent
+
+    implicit none
+
+    type(config_type),                       intent(in)    :: config
+    type(transport_controller_type), target, intent(inout) ::                  &
+                                                       transport_controller
+    type(transport_metadata_type),           intent(in)    :: transport_metadata
+
+    type(flux_precomputations_type), pointer :: flux_precomputations
+    type(transport_metadata_type),   pointer :: density_metadata
+    type(r_tran_field_type),         pointer :: wind_rtran
+    type(r_tran_field_type),         pointer :: flux_rtran
+    type(field_type)                         :: wind
+    type(field_type)                         :: flux
+    integer(kind=i_def)                      :: density_form, tracer_form
+    logical(kind=l_def)                      :: flux_exists
+
+    wind_rtran => transport_controller%get_transporting_wind()
+    call wind%initialise(wind_rtran%get_function_space())
+    call invoke( real_to_real_X(wind, wind_rtran) )
+    call log_w2_minmax(config, 'con_tracer transporting wind', wind)
+
+    ! The total flux is only stored if both the density and the tracers are
+    ! transported in flux form, otherwise get_total_ref_flux would abort
+    density_metadata =>                                                        &
+        transport_metadata_collection%get_transport_metadata('density')
+    density_form = density_metadata%get_equation_form()
+    tracer_form = transport_metadata%get_equation_form()
+    flux_exists = (                                                            &
+        (density_form == equation_form_conservative                            &
+         .or. density_form == equation_form_consistent)                        &
+        .and. (tracer_form == equation_form_conservative                       &
+               .or. tracer_form == equation_form_consistent)                   &
+    )
+
+    if (flux_exists) then
+      flux_precomputations => transport_controller%get_flux_precomputations()
+      flux_rtran => flux_precomputations%get_total_ref_flux()
+      call flux%initialise(flux_rtran%get_function_space())
+      call invoke( real_to_real_X(flux, flux_rtran) )
+      call log_w2_minmax(config, 'con_tracer total dry flux', flux)
+    else
+      call log_event(                                                          &
+          'con_tracer total dry flux not logged: not flux-form transport',     &
+          LOG_LEVEL_DEBUG                                                      &
+      )
+    end if
+
+  end subroutine log_tracer_wind_and_flux
 
   !=============================================================================
   !> @brief Calls finalising routines for gungho transport.

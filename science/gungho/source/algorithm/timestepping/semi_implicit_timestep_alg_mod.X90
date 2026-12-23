@@ -1212,7 +1212,7 @@ contains
 
     if (transport_ageofair) then
       call con_tracer_last_outer%get_field('ageofair', ageofair)
-      call ageofair_update(self%config, ageofair, model_clock)
+      call ageofair_update(ageofair, model_clock)
     end if
 
     !--------------------------------------------------------------------
