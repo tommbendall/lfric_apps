@@ -789,7 +789,10 @@ contains
   subroutine log_tracer_wind_and_flux(config, transport_controller,            &
                                       transport_metadata)
 
+    use fs_continuity_mod,              only: W2, W2H, W2V
+    use function_space_collection_mod,  only: function_space_collection
     use log_w2_alg_mod,                 only: log_w2_minmax
+    use sci_split_combine_w2_alg_mod,   only: combine_w2_field_alg
     use transport_enumerated_types_mod, only: equation_form_conservative,      &
                                               equation_form_consistent
 
@@ -804,9 +807,13 @@ contains
     type(transport_metadata_type),   pointer :: density_metadata
     type(r_tran_field_type),         pointer :: wind_rtran
     type(r_tran_field_type),         pointer :: flux_rtran
+    type(mesh_type),                 pointer :: mesh
     type(field_type)                         :: wind
     type(field_type)                         :: flux
+    type(field_type)                         :: flux_3d, flux_h, flux_v
+    type(field_type)                         :: flux_step
     integer(kind=i_def)                      :: density_form, tracer_form
+    integer(kind=i_def)                      :: mesh_id, step
     logical(kind=l_def)                      :: flux_exists
 
     wind_rtran => transport_controller%get_transporting_wind()
@@ -814,8 +821,8 @@ contains
     call invoke( real_to_real_X(wind, wind_rtran) )
     call log_w2_minmax(config, 'con_tracer transporting wind', wind)
 
-    ! The total flux is only stored if both the density and the tracers are
-    ! transported in flux form, otherwise get_total_ref_flux would abort
+    ! Fluxes are only used if both the density and the tracers are transported
+    ! in flux form
     density_metadata =>                                                        &
         transport_metadata_collection%get_transport_metadata('density')
     density_form = density_metadata%get_equation_form()
@@ -828,10 +835,36 @@ contains
     )
 
     if (flux_exists) then
+      ! Sum the fluxes used in each split step, rather than using the total
+      ! reference flux, which is not set if the Watkins algorithm has been used
       flux_precomputations => transport_controller%get_flux_precomputations()
-      flux_rtran => flux_precomputations%get_total_ref_flux()
-      call flux%initialise(flux_rtran%get_function_space())
-      call invoke( real_to_real_X(flux, flux_rtran) )
+      mesh_id = flux_precomputations%get_mesh_id_from_idx(1)
+      mesh => mesh_collection%get_mesh(mesh_id)
+      call flux%initialise(function_space_collection%get_fs(mesh, 0, 0, W2))
+      call flux_3d%initialise(function_space_collection%get_fs(mesh, 0, 0, W2))
+      call flux_h%initialise(function_space_collection%get_fs(mesh, 0, 0, W2H))
+      call flux_v%initialise(function_space_collection%get_fs(mesh, 0, 0, W2V))
+      call invoke( setval_c(flux_3d, 0.0_r_def),                               &
+                   setval_c(flux_h, 0.0_r_def),                                &
+                   setval_c(flux_v, 0.0_r_def) )
+
+      do step = 1, flux_precomputations%get_num_steps()
+        flux_rtran => flux_precomputations%get_ref_flux(mesh_id, step)
+        call flux_step%initialise(flux_rtran%get_function_space())
+        call invoke( real_to_real_X(flux_step, flux_rtran) )
+        select case (flux_rtran%which_function_space())
+        case (W2)
+          call invoke( inc_X_plus_Y(flux_3d, flux_step) )
+        case (W2H)
+          call invoke( inc_X_plus_Y(flux_h, flux_step) )
+        case (W2V)
+          call invoke( inc_X_plus_Y(flux_v, flux_step) )
+        end select
+        call flux_step%field_final()
+      end do
+
+      call combine_w2_field_alg(flux, flux_h, flux_v)
+      call invoke( inc_X_plus_Y(flux, flux_3d) )
       call log_w2_minmax(config, 'con_tracer total dry flux', flux)
     else
       call log_event(                                                          &
