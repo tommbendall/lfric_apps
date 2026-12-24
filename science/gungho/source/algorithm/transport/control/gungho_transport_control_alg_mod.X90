@@ -301,6 +301,7 @@ contains
     type(field_type)                       :: aerosol_reference_rho
     type(r_tran_field_type)                :: tr_and_bdf2_flux
     type(r_tran_field_type),       target  :: bdf_flux
+    type(r_tran_field_type)                :: density_flux
     type(field_type),              pointer :: rho_d_n_ptr
     type(field_type),              target  :: rho_d_n_trgt
     type(field_type),              pointer :: rho_d_latest_ptr
@@ -454,7 +455,20 @@ contains
 
     ! Check negative reference fields at this point
     if (check_any_eqn_consistent()) then
-      safe_ref = transport_controller%check_reference_field(fail_on_neg=.true.)
+      safe_ref = transport_controller%check_reference_field(fail_on_neg=.false.)
+
+      if (.not. safe_ref) then
+        ! Watkins algorithm could not keep the reference fields positive. The
+        ! density has already been transported, so keep its flux and rebuild the
+        ! reference fields with more substeps (the controller fails if the
+        ! maximum number of substeps still gives negative reference fields)
+        flux_precomputations => transport_controller%get_flux_precomputations()
+        flux_this_outer => flux_precomputations%get_total_ref_flux()
+        call density_flux%initialise(flux_this_outer%get_function_space())
+        call invoke( setval_X(density_flux, flux_this_outer) )
+        call flux_precomputations%finalise()
+        call transport_controller%initialise_flux_precomputations(density_flux)
+      end if
     end if
 
     ! ------------------------------------------------------------------------ !

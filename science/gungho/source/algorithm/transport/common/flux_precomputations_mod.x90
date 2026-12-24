@@ -2230,15 +2230,18 @@ contains
     ref_field_safe = .true.
     mesh_id = self%mesh_ids(1) ! Just look at reference masses on the first mesh
 
-    ! No need to check first or final reference fields
-    do step = 1, self%num_steps-1
-      ! Get the reference mass for the end of this step
-      ref_mass => self%get_ref_mass(mesh_id, step+1, negative_check_flag=.false.)
-      call get_field_minmax(ref_mass, field_min, field_max)
+    ! No need to check first or final reference masses, but the x and y
+    ! reference masses are needed for every horizontal step, including the last
+    do step = 1, self%num_steps
+      if (step < self%num_steps) then
+        ! Get the reference mass for the end of this step
+        ref_mass => self%get_ref_mass(mesh_id, step+1, negative_check_flag=.false.)
+        call get_field_minmax(ref_mass, field_min, field_max)
 
-      if (field_min < EPS_R_TRAN) then
-        ref_field_safe = .false.
-        EXIT
+        if (field_min < EPS_R_TRAN) then
+          ref_field_safe = .false.
+          EXIT
+        end if
       end if
 
       ! Check the reference mass x and y fields for horizontal steps
