@@ -243,6 +243,8 @@ contains
     use timestepping_config_mod,         only: outer_iterations
     use tracer_collection_transport_mod, only: tracer_collection_transport_alg, &
                                                coarse_collection_transport_alg
+    use tracer_flux_check_alg_mod,       only: record_moisture_flux,           &
+                                               record_tracer_transport
     use transport_enumerated_types_mod,  only: equation_form_consistent
     use transport_field_mod,             only: transport_field
     use wind_transport_alg_mod,          only: wind_transport_alg
@@ -292,6 +294,7 @@ contains
     logical(kind=l_def)                    :: transport_theta
     logical(kind=l_def)                    :: moisture_active
     logical(kind=l_def)                    :: use_bdf_controller
+    integer(kind=i_def)                    :: moisture_stage
 
     ! Temporary fields or pointers
     type(field_type)                       :: fields_np1(bundle_size)
@@ -344,6 +347,13 @@ contains
         .and. transport_moisture                                               &
     )
     use_bdf_controller = combine_bdf_flux
+
+    ! Stage of the time step for the tracer and moisture flux diagnostics
+    if (stepper == stepper_bdf2) then
+      moisture_stage = 2_i_def
+    else
+      moisture_stage = 1_i_def
+    end if
 
     ! Are we going to write out moisture conservation diagnostics? -------------
     do_moisture_diagnostics = (                                                &
@@ -509,11 +519,17 @@ contains
                 mr_out, mr_in, nummr_to_transport,                             &
                 moisture_controller, transport_metadata                        &
         )
+        if (transport_ageofair) then
+          call record_moisture_flux(moisture_controller, moisture_stage)
+        end if
       else
         call moist_mr_transport_alg(                                           &
                 mr_out, mr_in, nummr_to_transport,                             &
                 transport_controller, transport_metadata                       &
         )
+        if (transport_ageofair) then
+          call record_moisture_flux(transport_controller, moisture_stage)
+        end if
       end if
     end if
 
@@ -722,7 +738,7 @@ contains
                   aerosol_transport_controller, transport_metadata             &
           )
           if (transport_ageofair) then
-            call log_tracer_wind_and_flux(                                     &
+            call record_tracer_transport(                                      &
                     config, aerosol_transport_controller, transport_metadata   &
             )
           end if
@@ -733,7 +749,7 @@ contains
                   transport_controller, transport_metadata                     &
           )
           if (transport_ageofair) then
-            call log_tracer_wind_and_flux(                                     &
+            call record_tracer_transport(                                      &
                     config, transport_controller, transport_metadata           &
             )
           end if
@@ -779,101 +795,6 @@ contains
     if ( LPROF ) call stop_timing( id_cont, 'dynamics.transport' )
 
   end subroutine gungho_transport_control_alg
-
-  !=============================================================================
-  !> @brief Logs the transporting wind and the total dry flux used to transport
-  !!        a collection of tracers, for debugging the age-of-air tracer.
-  !> @param[in]     config               Application namelist configuration
-  !> @param[in,out] transport_controller Controller used to transport tracers
-  !> @param[in]     transport_metadata   Metadata of the transported tracers
-  subroutine log_tracer_wind_and_flux(config, transport_controller,            &
-                                      transport_metadata)
-
-    use fs_continuity_mod,              only: W2, W2H, W2V
-    use function_space_collection_mod,  only: function_space_collection
-    use log_w2_alg_mod,                 only: log_w2_minmax
-    use sci_split_combine_w2_alg_mod,   only: combine_w2_field_alg
-    use transport_enumerated_types_mod, only: equation_form_conservative,      &
-                                              equation_form_consistent
-
-    implicit none
-
-    type(config_type),                       intent(in)    :: config
-    type(transport_controller_type), target, intent(inout) ::                  &
-                                                       transport_controller
-    type(transport_metadata_type),           intent(in)    :: transport_metadata
-
-    type(flux_precomputations_type), pointer :: flux_precomputations
-    type(transport_metadata_type),   pointer :: density_metadata
-    type(r_tran_field_type),         pointer :: wind_rtran
-    type(r_tran_field_type),         pointer :: flux_rtran
-    type(mesh_type),                 pointer :: mesh
-    type(field_type)                         :: wind
-    type(field_type)                         :: flux
-    type(field_type)                         :: flux_3d, flux_h, flux_v
-    type(field_type)                         :: flux_step
-    integer(kind=i_def)                      :: density_form, tracer_form
-    integer(kind=i_def)                      :: mesh_id, step
-    logical(kind=l_def)                      :: flux_exists
-
-    wind_rtran => transport_controller%get_transporting_wind()
-    call wind%initialise(wind_rtran%get_function_space())
-    call invoke( real_to_real_X(wind, wind_rtran) )
-    call log_w2_minmax(config, 'con_tracer transporting wind', wind)
-
-    ! Fluxes are only used if both the density and the tracers are transported
-    ! in flux form
-    density_metadata =>                                                        &
-        transport_metadata_collection%get_transport_metadata('density')
-    density_form = density_metadata%get_equation_form()
-    tracer_form = transport_metadata%get_equation_form()
-    flux_exists = (                                                            &
-        (density_form == equation_form_conservative                            &
-         .or. density_form == equation_form_consistent)                        &
-        .and. (tracer_form == equation_form_conservative                       &
-               .or. tracer_form == equation_form_consistent)                   &
-    )
-
-    if (flux_exists) then
-      ! Sum the fluxes used in each split step, rather than using the total
-      ! reference flux, which is not set if the Watkins algorithm has been used
-      flux_precomputations => transport_controller%get_flux_precomputations()
-      mesh_id = flux_precomputations%get_mesh_id_from_idx(1)
-      mesh => mesh_collection%get_mesh(mesh_id)
-      call flux%initialise(function_space_collection%get_fs(mesh, 0, 0, W2))
-      call flux_3d%initialise(function_space_collection%get_fs(mesh, 0, 0, W2))
-      call flux_h%initialise(function_space_collection%get_fs(mesh, 0, 0, W2H))
-      call flux_v%initialise(function_space_collection%get_fs(mesh, 0, 0, W2V))
-      call invoke( setval_c(flux_3d, 0.0_r_def),                               &
-                   setval_c(flux_h, 0.0_r_def),                                &
-                   setval_c(flux_v, 0.0_r_def) )
-
-      do step = 1, flux_precomputations%get_num_steps()
-        flux_rtran => flux_precomputations%get_ref_flux(mesh_id, step)
-        call flux_step%initialise(flux_rtran%get_function_space())
-        call invoke( real_to_real_X(flux_step, flux_rtran) )
-        select case (flux_rtran%which_function_space())
-        case (W2)
-          call invoke( inc_X_plus_Y(flux_3d, flux_step) )
-        case (W2H)
-          call invoke( inc_X_plus_Y(flux_h, flux_step) )
-        case (W2V)
-          call invoke( inc_X_plus_Y(flux_v, flux_step) )
-        end select
-        call flux_step%field_final()
-      end do
-
-      call combine_w2_field_alg(flux, flux_h, flux_v)
-      call invoke( inc_X_plus_Y(flux, flux_3d) )
-      call log_w2_minmax(config, 'con_tracer total dry flux', flux)
-    else
-      call log_event(                                                          &
-          'con_tracer total dry flux not logged: not flux-form transport',     &
-          LOG_LEVEL_DEBUG                                                      &
-      )
-    end if
-
-  end subroutine log_tracer_wind_and_flux
 
   !=============================================================================
   !> @brief Calls finalising routines for gungho transport.

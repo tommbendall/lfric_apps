@@ -169,6 +169,8 @@ module semi_implicit_timestep_alg_mod
 
   use timing_mod,                 only: start_timing, stop_timing, tik, LPROF
   use ageofair_alg_mod,           only: ageofair_update
+  use tracer_flux_check_alg_mod,  only: record_solver_flux,                    &
+                                        check_tracer_moisture_fluxes
 
   implicit none
 
@@ -1187,6 +1189,9 @@ contains
           call solver_moist_correction_alg(self%config,                        &
               mr, self%state(igh_d), rho_star, dry_flux_solver                 &
               )
+          if (transport_ageofair) then
+            call record_solver_flux(dry_flux_solver, 1_i_def)
+          end if
         end if
 
         if (write_moisture_diag) then
@@ -1211,6 +1216,16 @@ contains
     call con_tracer_last_outer_after_slow%clear()
 
     if (transport_ageofair) then
+      if (use_wavedynamics) then
+        ! The density after the final transport is state_n + rhs_adv
+        call invoke(                                                           &
+            X_plus_Y(rho_star, self%state_n(igh_d), self%rhs_adv(igh_d))       &
+        )
+        call check_tracer_moisture_fluxes(                                     &
+            self%config, self%state_after_slow(igh_d), rho_star,               &
+            self%state(igh_d)                                                  &
+        )
+      end if
       call con_tracer_last_outer%get_field('ageofair', ageofair)
       call ageofair_update(ageofair, model_clock)
     end if

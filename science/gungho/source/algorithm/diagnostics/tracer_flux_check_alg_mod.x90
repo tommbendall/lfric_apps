@@ -1,0 +1,441 @@
+!-------------------------------------------------------------------------------
+! (C) Crown copyright Met Office. All rights reserved.
+! The file LICENCE, distributed with this code, contains details of the terms
+! under which the code may be used.
+!-------------------------------------------------------------------------------
+
+!> @brief Debugging diagnostics for the consistency of the dry fluxes and
+!!        reference densities used to transport tracers and moisture.
+!> @details The fluxes used to transport the moisture and the "last outer"
+!!          conservative tracers in a time step are recorded as the step
+!!          progresses, and checked against each other and against the dry
+!!          densities at the end of the step. The fluxes are those actually
+!!          used by the transport (the sum of the fluxes of each split step),
+!!          which are not affected by the Watkins adjustment or by
+!!          substepping. Stage 1 is the TR stage of TR-BDF2 or the whole SIQN
+!!          step, and stage 2 is the BDF2 stage of TR-BDF2.
+module tracer_flux_check_alg_mod
+
+  use config_mod,                    only: config_type
+  use constants_mod,                 only: i_def, l_def, r_def, r_tran,      &
+                                           str_def
+  use field_mod,                     only: field_type
+  use flux_precomputations_alg_mod,  only: flux_precomputations_type
+  use fs_continuity_mod,             only: W2, W2H, W2V, W3
+  use function_space_collection_mod, only: function_space_collection
+  use log_mod,                       only: log_event, log_scratch_space,       &
+                                           LOG_LEVEL_INFO, LOG_LEVEL_DEBUG
+  use log_scalar_alg_mod,            only: log_scalar_minmax
+  use log_w2_alg_mod,                only: log_w2_minmax
+  use mesh_collection_mod,           only: mesh_collection
+  use mesh_mod,                      only: mesh_type
+  use print_field_stats_alg_mod,     only: print_field_stats_alg
+  use r_tran_field_mod,              only: r_tran_field_type
+  use transport_constants_mod,       only: get_detj_at_w3_r_tran
+  use transport_controller_mod,      only: transport_controller_type
+  use transport_metadata_mod,        only: transport_metadata_type
+
+  implicit none
+
+  private
+
+  public :: record_moisture_flux
+  public :: record_solver_flux
+  public :: record_tracer_transport
+  public :: check_tracer_moisture_fluxes
+
+  integer(kind=i_def), parameter :: num_stages = 2
+
+  ! Fluxes that move the moisture in each stage, from transport and from the
+  ! moisture correction after the solver, with their flux differences
+  type(field_type),        save :: moisture_flux(num_stages)
+  type(r_tran_field_type), save :: moisture_diff(num_stages)
+  logical(kind=l_def),     save :: have_moisture(num_stages) = .false.
+  type(field_type),        save :: solver_flux(num_stages)
+  type(r_tran_field_type), save :: solver_diff(num_stages)
+  logical(kind=l_def),     save :: have_solver(num_stages) = .false.
+
+  ! Flux used for the last outer conservative tracers, and the density that it
+  ! implies with the tracers' reference density
+  type(field_type),        save :: tracer_flux
+  type(field_type),        save :: tracer_rho_implied
+  logical(kind=l_def),     save :: have_tracer = .false.
+
+contains
+
+  !=============================================================================
+  !> @brief Sums the fluxes of each split step of a transport controller.
+  !> @param[in,out] transport_controller Controller with the fluxes
+  !> @param[in,out] flux                 Sum of the fluxes (W2)
+  !> @param[in,out] flux_diff            Sum of the flux differences (W3),
+  !!                                     i.e. the mass removed from each cell
+  subroutine sum_step_fluxes(transport_controller, flux, flux_diff)
+
+    use fv_difference_2d_kernel_mod,  only: fv_difference_2d_kernel_type
+    use fv_difference_3d_kernel_mod,  only: fv_difference_3d_kernel_type
+    use fv_difference_z_kernel_mod,   only: fv_difference_z_kernel_type
+    use sci_split_combine_w2_alg_mod, only: combine_w2_field_alg
+
+    implicit none
+
+    type(transport_controller_type), target, intent(inout) ::                  &
+                                                       transport_controller
+    type(field_type),                intent(inout) :: flux
+    type(r_tran_field_type),         intent(inout) :: flux_diff
+
+    type(flux_precomputations_type), pointer :: flux_precomputations
+    type(r_tran_field_type),         pointer :: step_flux_rtran
+    type(mesh_type),                 pointer :: mesh
+    type(field_type)                         :: flux_3d, flux_h, flux_v
+    type(field_type)                         :: step_flux
+    type(r_tran_field_type)                  :: step_diff
+    integer(kind=i_def)                      :: mesh_id, step
+
+    flux_precomputations => transport_controller%get_flux_precomputations()
+    mesh_id = flux_precomputations%get_mesh_id_from_idx(1)
+    mesh => mesh_collection%get_mesh(mesh_id)
+
+    if (.not. flux%is_initialised()) then
+      call flux%initialise(function_space_collection%get_fs(mesh, 0, 0, W2))
+    end if
+    if (.not. flux_diff%is_initialised()) then
+      call flux_diff%initialise(                                               &
+          function_space_collection%get_fs(mesh, 0, 0, W3)                     &
+      )
+    end if
+    call flux_3d%initialise(function_space_collection%get_fs(mesh, 0, 0, W2))
+    call flux_h%initialise(function_space_collection%get_fs(mesh, 0, 0, W2H))
+    call flux_v%initialise(function_space_collection%get_fs(mesh, 0, 0, W2V))
+    call step_diff%initialise(function_space_collection%get_fs(mesh, 0, 0, W3))
+    call invoke( setval_c(flux_3d, 0.0_r_def),                                 &
+                 setval_c(flux_h, 0.0_r_def),                                  &
+                 setval_c(flux_v, 0.0_r_def),                                  &
+                 setval_c(flux_diff, 0.0_r_tran) )
+
+    do step = 1, flux_precomputations%get_num_steps()
+      step_flux_rtran => flux_precomputations%get_ref_flux(mesh_id, step)
+      call step_flux%initialise(step_flux_rtran%get_function_space())
+      call invoke( real_to_real_X(step_flux, step_flux_rtran) )
+      select case (step_flux_rtran%which_function_space())
+      case (W2)
+        call invoke( inc_X_plus_Y(flux_3d, step_flux),                         &
+                     fv_difference_3d_kernel_type(step_diff, step_flux_rtran), &
+                     inc_X_plus_Y(flux_diff, step_diff) )
+      case (W2H)
+        call invoke( inc_X_plus_Y(flux_h, step_flux),                          &
+                     fv_difference_2d_kernel_type(step_diff, step_flux_rtran), &
+                     inc_X_plus_Y(flux_diff, step_diff) )
+      case (W2V)
+        call invoke( inc_X_plus_Y(flux_v, step_flux),                          &
+                     fv_difference_z_kernel_type(step_diff, step_flux_rtran),  &
+                     inc_X_plus_Y(flux_diff, step_diff) )
+      end select
+      call step_flux%field_final()
+    end do
+
+    call combine_w2_field_alg(flux, flux_h, flux_v)
+    call invoke( inc_X_plus_Y(flux, flux_3d) )
+
+  end subroutine sum_step_fluxes
+
+  !=============================================================================
+  !> @brief Records the flux used to transport moisture in a stage. This is
+  !!        called for every outer iteration, so the last call is kept.
+  !> @param[in,out] transport_controller Controller used for the moisture
+  !> @param[in]     stage                1 for TR or SIQN, 2 for BDF2
+  subroutine record_moisture_flux(transport_controller, stage)
+
+    implicit none
+
+    type(transport_controller_type), target, intent(inout) ::                  &
+                                                       transport_controller
+    integer(kind=i_def),             intent(in)    :: stage
+
+    call sum_step_fluxes(                                                      &
+        transport_controller, moisture_flux(stage), moisture_diff(stage)       &
+    )
+    have_moisture(stage) = .true.
+
+  end subroutine record_moisture_flux
+
+  !=============================================================================
+  !> @brief Records the solver flux used to correct the moisture in a stage.
+  !> @param[in] dry_flux_solver Solver flux, as passed to the moisture
+  !!                            correction (includes dt and any weights)
+  !> @param[in] stage           1 for TR or SIQN, 2 for BDF2
+  subroutine record_solver_flux(dry_flux_solver, stage)
+
+    use fv_difference_3d_kernel_mod, only: fv_difference_3d_kernel_type
+
+    implicit none
+
+    type(field_type),    intent(in) :: dry_flux_solver
+    integer(kind=i_def), intent(in) :: stage
+
+    type(mesh_type),        pointer :: mesh
+    type(r_tran_field_type)         :: flux_rtran
+
+    mesh => dry_flux_solver%get_mesh()
+    if (.not. solver_flux(stage)%is_initialised()) then
+      call solver_flux(stage)%initialise(                                      &
+          dry_flux_solver%get_function_space()                                 &
+      )
+      call solver_diff(stage)%initialise(                                      &
+          function_space_collection%get_fs(mesh, 0, 0, W3)                     &
+      )
+    end if
+    call flux_rtran%initialise(dry_flux_solver%get_function_space())
+    call invoke( setval_X(solver_flux(stage), dry_flux_solver),                &
+                 real_to_real_X(flux_rtran, dry_flux_solver),                  &
+                 fv_difference_3d_kernel_type(solver_diff(stage), flux_rtran) )
+    have_solver(stage) = .true.
+
+  end subroutine record_solver_flux
+
+  !=============================================================================
+  !> @brief Logs the transporting wind and the dry flux used to transport the
+  !!        last outer conservative tracers, checks that the reference masses
+  !!        of each split step are consistent with this flux, and records the
+  !!        flux and the density that it implies.
+  !> @param[in]     config               Application namelist configuration
+  !> @param[in,out] transport_controller Controller used for the tracers
+  !> @param[in]     transport_metadata   Metadata of the transported tracers
+  subroutine record_tracer_transport(config, transport_controller,             &
+                                     transport_metadata)
+
+    use transport_enumerated_types_mod,    only: equation_form_conservative,   &
+                                                 equation_form_consistent
+    use transport_metadata_collection_mod, only: transport_metadata_collection
+
+    implicit none
+
+    type(config_type),               intent(in)    :: config
+    type(transport_controller_type), target, intent(inout) ::                  &
+                                                       transport_controller
+    type(transport_metadata_type),   intent(in)    :: transport_metadata
+
+    type(flux_precomputations_type), pointer :: flux_precomputations
+    type(transport_metadata_type),   pointer :: density_metadata
+    type(r_tran_field_type),         pointer :: wind_rtran
+    type(r_tran_field_type),         pointer :: ref_rho
+    type(r_tran_field_type),         pointer :: ref_mass
+    type(r_tran_field_type),         pointer :: detj_w3
+    type(mesh_type),                 pointer :: mesh
+    type(field_type)                         :: wind
+    type(field_type)                         :: check
+    type(r_tran_field_type)                  :: flux_diff
+    type(r_tran_field_type)                  :: rho_implied
+    type(r_tran_field_type)                  :: check_rtran
+    integer(kind=i_def)                      :: density_form, tracer_form
+    integer(kind=i_def)                      :: mesh_id, step, num_steps
+    logical(kind=l_def)                      :: flux_exists
+    character(len=str_def)                   :: message
+
+    wind_rtran => transport_controller%get_transporting_wind()
+    call wind%initialise(wind_rtran%get_function_space())
+    call invoke( real_to_real_X(wind, wind_rtran) )
+    call log_w2_minmax(config, 'con_tracer transporting wind', wind)
+
+    ! Fluxes are only used if both the density and the tracers are transported
+    ! in flux form
+    density_metadata =>                                                        &
+        transport_metadata_collection%get_transport_metadata('density')
+    density_form = density_metadata%get_equation_form()
+    tracer_form = transport_metadata%get_equation_form()
+    flux_exists = (                                                            &
+        (density_form == equation_form_conservative                            &
+         .or. density_form == equation_form_consistent)                        &
+        .and. (tracer_form == equation_form_conservative                       &
+               .or. tracer_form == equation_form_consistent)                   &
+    )
+    if (.not. flux_exists) then
+      call log_event(                                                          &
+          'con_tracer total dry flux not logged: not flux-form transport',     &
+          LOG_LEVEL_DEBUG                                                      &
+      )
+      return
+    end if
+
+    call sum_step_fluxes(transport_controller, tracer_flux, flux_diff)
+    call log_w2_minmax(config, 'con_tracer total dry flux', tracer_flux)
+
+    ! Density implied by the tracer reference density and the flux
+    flux_precomputations => transport_controller%get_flux_precomputations()
+    mesh_id = flux_precomputations%get_mesh_id_from_idx(1)
+    mesh => mesh_collection%get_mesh(mesh_id)
+    detj_w3 => get_detj_at_w3_r_tran(config, mesh)
+    ref_rho => transport_controller%get_ref_field()
+
+    call rho_implied%initialise(ref_rho%get_function_space())
+    call check_rtran%initialise(ref_rho%get_function_space())
+    call check%initialise(function_space_collection%get_fs(mesh, 0, 0, W3))
+    if (.not. tracer_rho_implied%is_initialised()) then
+      call tracer_rho_implied%initialise(                                      &
+          function_space_collection%get_fs(mesh, 0, 0, W3)                     &
+      )
+    end if
+    call invoke( X_times_Y(rho_implied, ref_rho, detj_w3),                     &
+                 inc_X_minus_Y(rho_implied, flux_diff),                        &
+                 inc_X_divideby_Y(rho_implied, detj_w3),                       &
+                 real_to_real_X(tracer_rho_implied, rho_implied) )
+    have_tracer = .true.
+
+    ! The reference masses used by the transport of each split step, which
+    ! are built step by step (including any Watkins adjustment or
+    ! substepping). Intermediate steps are given relative to the mass at the
+    ! start; the final step is compared with the implied density
+    num_steps = flux_precomputations%get_num_steps()
+    do step = 2, num_steps + 1
+      ref_mass => flux_precomputations%get_ref_mass(                           &
+          mesh_id, step, negative_check_flag=.false.                           &
+      )
+      if (step <= num_steps) then
+        call invoke( X_divideby_Y(check_rtran, ref_mass, detj_w3),             &
+                     inc_X_divideby_Y(check_rtran, ref_rho),                   &
+                     real_to_real_X(check, check_rtran) )
+        write(message, '(A,I3)')                                               &
+            'con_tracer ref density / initial ref density, step', step
+      else
+        call invoke( X_divideby_Y(check_rtran, ref_mass, detj_w3),             &
+                     inc_X_minus_Y(check_rtran, rho_implied),                  &
+                     inc_X_divideby_Y(check_rtran, rho_implied),               &
+                     real_to_real_X(check, check_rtran) )
+        message = 'con_tracer final ref density: rel diff to implied density'
+      end if
+      ! A local message is used, as print_field_stats_alg uses the log
+      ! scratch space
+      call log_event(trim(message), LOG_LEVEL_INFO)
+      call print_field_stats_alg(config, check, LOG_LEVEL_INFO,                &
+                                 printmin=1.0E8_r_def, printmax=-1.0E8_r_def,  &
+                                 name=trim(message))
+    end do
+
+  end subroutine record_tracer_transport
+
+  !=============================================================================
+  !> @brief Checks the recorded tracer and moisture fluxes against each other
+  !!        and against the dry densities, then clears the recorded fluxes.
+  !> @param[in] config              Application namelist configuration
+  !> @param[in] rho_moisture_ref    Reference density of the first moisture
+  !!                                transport (start of the step)
+  !> @param[in] rho_after_transport Dry density after the final transport
+  !> @param[in] rho_end             Dry density at the end of the step
+  !> @param[in] rho_stage_1         (Optional) Dry density at the end of
+  !!                                stage 1 (state_bdf for TR-BDF2)
+  subroutine check_tracer_moisture_fluxes(config, rho_moisture_ref,            &
+                                          rho_after_transport, rho_end,        &
+                                          rho_stage_1)
+
+    implicit none
+
+    type(config_type),          intent(in) :: config
+    type(field_type),           intent(in) :: rho_moisture_ref
+    type(field_type),           intent(in) :: rho_after_transport
+    type(field_type),           intent(in) :: rho_end
+    type(field_type), optional, intent(in) :: rho_stage_1
+
+    type(mesh_type),         pointer :: mesh
+    type(r_tran_field_type), pointer :: detj_w3
+    type(field_type)                 :: rel_diff
+    type(field_type)                 :: moisture_total
+    type(field_type)                 :: flux_difference
+    type(field_type)                 :: rho_moisture
+    type(r_tran_field_type)          :: moisture_total_diff
+    type(r_tran_field_type)          :: mass_rtran
+    type(r_tran_field_type)          :: rho_ref_rtran
+    integer(kind=i_def)              :: stage
+
+    if (.not. have_tracer) then
+      call log_event('Tracer flux check: no tracer transport recorded',        &
+                     LOG_LEVEL_INFO)
+      return
+    end if
+
+    mesh => rho_end%get_mesh()
+    detj_w3 => get_detj_at_w3_r_tran(config, mesh)
+    call rel_diff%initialise(rho_end%get_function_space())
+
+    ! ------------------------------------------------------------------------ !
+    ! Tracers: their density should be the density after transport, which is
+    ! the start-of-step reference density for the next step only if the
+    ! solver does not change the density afterwards
+    ! ------------------------------------------------------------------------ !
+    call invoke( X_minus_Y(rel_diff, tracer_rho_implied, rho_after_transport), &
+                 inc_X_divideby_Y(rel_diff, rho_after_transport) )
+    call log_scalar_minmax(                                                    &
+        config, 'total_dry_flux check: rel diff to rho after transport',       &
+        rel_diff                                                               &
+    )
+    call invoke( X_minus_Y(rel_diff, tracer_rho_implied, rho_end),             &
+                 inc_X_divideby_Y(rel_diff, rho_end) )
+    call log_scalar_minmax(                                                    &
+        config, 'total_dry_flux check: rel diff to rho at end of step',        &
+        rel_diff                                                               &
+    )
+
+    ! ------------------------------------------------------------------------ !
+    ! Moisture: sum the fluxes of all transports and solver corrections
+    ! ------------------------------------------------------------------------ !
+    write(log_scratch_space, '(A,4L2)')                                        &
+        'Moisture flux check: transport (stage 1, 2), solver (stage 1, 2):',   &
+        have_moisture(1), have_moisture(2), have_solver(1), have_solver(2)
+    call log_event(log_scratch_space, LOG_LEVEL_INFO)
+
+    call moisture_total%initialise(tracer_flux%get_function_space())
+    call flux_difference%initialise(tracer_flux%get_function_space())
+    call moisture_total_diff%initialise(rho_end%get_function_space())
+    call mass_rtran%initialise(rho_end%get_function_space())
+    call rho_ref_rtran%initialise(rho_end%get_function_space())
+    call rho_moisture%initialise(rho_end%get_function_space())
+    call invoke( setval_c(moisture_total, 0.0_r_def),                          &
+                 setval_c(moisture_total_diff, 0.0_r_tran),                    &
+                 real_to_real_X(rho_ref_rtran, rho_moisture_ref) )
+
+    do stage = 1, num_stages
+      if (have_moisture(stage)) then
+        call invoke( inc_X_plus_Y(moisture_total, moisture_flux(stage)),       &
+                     inc_X_plus_Y(moisture_total_diff, moisture_diff(stage)) )
+      end if
+      if (have_solver(stage)) then
+        call invoke( inc_X_plus_Y(moisture_total, solver_flux(stage)),         &
+                     inc_X_plus_Y(moisture_total_diff, solver_diff(stage)) )
+      end if
+
+      ! Density implied by the moisture fluxes up to the end of this stage
+      call invoke( X_times_Y(mass_rtran, rho_ref_rtran, detj_w3),              &
+                   inc_X_minus_Y(mass_rtran, moisture_total_diff),             &
+                   inc_X_divideby_Y(mass_rtran, detj_w3),                      &
+                   real_to_real_X(rho_moisture, mass_rtran) )
+
+      if (stage == 1 .and. present(rho_stage_1)) then
+        call invoke( X_minus_Y(rel_diff, rho_moisture, rho_stage_1),           &
+                     inc_X_divideby_Y(rel_diff, rho_stage_1) )
+        call log_scalar_minmax(                                                &
+            config, 'moisture flux check: rel diff to rho after stage 1',      &
+            rel_diff                                                           &
+        )
+      end if
+    end do
+
+    call invoke( X_minus_Y(rel_diff, rho_moisture, rho_end),                   &
+                 inc_X_divideby_Y(rel_diff, rho_end) )
+    call log_scalar_minmax(                                                    &
+        config, 'moisture flux check: rel diff to rho at end of step',         &
+        rel_diff                                                               &
+    )
+
+    ! ------------------------------------------------------------------------ !
+    ! Compare the tracer and moisture fluxes
+    ! ------------------------------------------------------------------------ !
+    call log_w2_minmax(config, 'moisture total dry flux', moisture_total)
+    call invoke( X_minus_Y(flux_difference, tracer_flux, moisture_total) )
+    call log_w2_minmax(config, 'tracer minus moisture dry flux',               &
+                       flux_difference)
+
+    have_moisture(:) = .false.
+    have_solver(:) = .false.
+    have_tracer = .false.
+
+  end subroutine check_tracer_moisture_fluxes
+
+end module tracer_flux_check_alg_mod
