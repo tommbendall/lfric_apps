@@ -418,15 +418,15 @@ contains
     case (stepper_tr)
       ! tau_u = gamma, tau_r = gamma, tau_t = gamma
       tau_u_dt_cp   = real(gamma*dt*cp, r_solver)
-      tau_t_dt      = 2.0_r_solver*real(gamma*dt, r_solver)
-      tau_r_dt      = 2.0_r_solver*real(gamma*dt, r_solver)
-      tau_tu_dt2_cp = 2.0_r_solver*real(gamma**2*dt**2*cp, r_solver)
+      tau_t_dt      = real(gamma*dt, r_solver)
+      tau_r_dt      = real(gamma*dt, r_solver)
+      tau_tu_dt2_cp = real(gamma**2*dt**2*cp, r_solver)
     case (stepper_bdf2)
       ! tau_u = gamma2, tau_r = gamma2, tau_t = gamma2
       tau_u_dt_cp   = real(gamma2*dt*cp, r_solver)
-      tau_t_dt      = real(dt, r_solver)
-      tau_r_dt      = real(dt, r_solver)
-      tau_tu_dt2_cp = real(gamma2*dt**2*cp, r_solver)
+      tau_t_dt      = real(gamma2*dt, r_solver)
+      tau_r_dt      = real(gamma2*dt, r_solver)
+      tau_tu_dt2_cp = real(gamma2**2*dt**2*cp, r_solver)
     case default
       call log_event( "Unknown stepper enumerator in create_si_operators", &
                       LOG_LEVEL_ERROR )
