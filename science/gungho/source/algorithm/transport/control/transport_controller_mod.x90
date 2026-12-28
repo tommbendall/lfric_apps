@@ -1073,7 +1073,9 @@ contains
   subroutine initialise_flux_precomputations(self, ref_flux)
 
     use transport_config_mod,           only: substep_transport,               &
-                                              substep_transport_adaptive
+                                              substep_transport_adaptive,      &
+                                              splitting
+    use split_transport_utils_mod,      only: get_dry_config
 
     implicit none
 
@@ -1117,6 +1119,33 @@ contains
               self%transporting_wind, self%dt_substep,                         &
               flux=ref_flux, ref_field=self%ref_field_rtran                    &
       )
+
+      ! If an adaptive splitting was chosen for the wind but gives a negative
+      ! reference field, revert to the original splitting (for which the
+      ! Watkins algorithm is available) and recompute the reference fields
+      if (self%adaptive_splitting) then
+        if (.not. self%flux_precomputations%check_all_reference_field()) then
+          call log_event(                                                      &
+              'Transport: Reference field for tracer transport is ' //         &
+              'negative with adaptive splitting, so reverting to ' //          &
+              'original splitting', LOG_LEVEL_WARNING                          &
+          )
+          self%adaptive_splitting = .false.
+          self%reference_splitting = splitting(get_dry_config())
+
+          call self%ffsl_precomputations%finalise()
+          call self%flux_precomputations%finalise()
+          self%dep_stencil_extent_computed = .false.
+
+          call self%flux_precomputations%initialise(                           &
+                  self%config,                                                 &
+                  mesh, self%reference_splitting, self%num_substeps,           &
+                  self%transporting_wind, self%dt_substep,                     &
+                  flux=ref_flux, ref_field=self%ref_field_rtran                &
+          )
+        end if
+      end if
+
       if (i == end_substeps) then
         ! Fail if we have reached max substeps
         safe_ref = self%check_reference_field(fail_on_neg=.true.)
