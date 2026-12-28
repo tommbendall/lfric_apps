@@ -19,9 +19,7 @@ module tr_bdf2_timestep_alg_mod
   use field_mod,                  only: field_type
   use field_array_mod,            only: field_array_type
   use field_collection_mod,       only: field_collection_type
-  use fs_continuity_mod,          only: Wtheta, W2, W2h, W2v
-  use function_space_collection_mod,                                           &
-                                  only: function_space_collection
+  use fs_continuity_mod,          only: Wtheta, W2
   use io_value_mod,               only: io_value_type,                         &
                                         get_io_value
 
@@ -86,9 +84,6 @@ module tr_bdf2_timestep_alg_mod
   use moisture_conservation_alg_mod,                                           &
                                   only: moisture_conservation_alg
   use rhs_alg_mod,                only: rhs_alg
-  use sci_split_combine_w2_alg_mod,                                            &
-                                  only: split_w2_field_alg,                    &
-                                        combine_w2_field_alg
   use predictors_alg_mod,         only: predictors_alg,                        &
                                         density_predictor_alg
   use semi_implicit_solver_alg_mod,                                            &
@@ -743,8 +738,6 @@ contains
     type(r_tran_field_type)         :: dry_flux_tr, dry_flux_n, dry_flux_other
     real(kind=r_tran)               :: one_minus_gamma3_rtran
     type(field_type)                :: rho_star
-    ! Horizontal and vertical parts of the wind, for the BDF first guess
-    type(field_type)                :: wind_h, wind_v, wind_v_m
 
     type(field_type)              :: dcfl_tot, dcff_tot, dbcf_tot
     type(field_type)              :: dcfl_adv, dcff_adv, dbcf_adv
@@ -1385,23 +1378,6 @@ contains
           self%state, bundle_size                                              &
       )
     end if
-
-    ! The vertical wind of the first guess is taken from X^n, as the BDF stage
-    ! removes most of the vertical wind of the TR stage
-    call wind_h%initialise(                                                    &
-        function_space_collection%get_fs(                                      &
-            mesh, element_order_h, element_order_v, W2h                        &
-        )                                                                      &
-    )
-    call wind_v%initialise(                                                    &
-        function_space_collection%get_fs(                                      &
-            mesh, element_order_h, element_order_v, W2v                        &
-        )                                                                      &
-    )
-    call wind_v%copy_field_properties(wind_v_m)
-    call split_w2_field_alg(wind_h, wind_v, self%state_n(igh_u))
-    call split_w2_field_alg(wind_h, wind_v_m, self%state(igh_u))
-    call combine_w2_field_alg(self%state(igh_u), wind_h, wind_v)
 
     ! ------------------------------------------------------------------------ !
     ! Compute initial BDF state
