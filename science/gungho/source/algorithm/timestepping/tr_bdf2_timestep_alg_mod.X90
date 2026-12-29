@@ -736,6 +736,7 @@ contains
     type(r_tran_field_type)         :: dry_flux_tr, dry_flux_n, dry_flux_other
     real(kind=r_tran)               :: one_minus_gamma3_rtran
     type(field_type)                :: rho_star
+    type(field_type)                :: rho_c_unpredicted
 
     type(field_type)              :: dcfl_tot, dcff_tot, dbcf_tot
     type(field_type)              :: dcfl_adv, dcff_adv, dbcf_adv
@@ -1133,6 +1134,7 @@ contains
                 cheap_update=.false.,                                          &
                 rho_d_n=self%state_dag(igh_d),                                 &
                 rho_d_n_start=self%state_dag(igh_d),                           &
+                rho_d_unpredicted=self%state_dag(igh_d),                       &
                 total_dry_flux=self%total_dry_flux,                            &
                 stage_tracers=stage_tracers,                                   &
                 stage_tracers_in=stage_tracers_dag                             &
@@ -1583,6 +1585,10 @@ contains
           ! it before the second transport, so that the transport increment
           ! puts it back at the arrival point
           if (bdf_density_predictor) then
+            ! Keep the density without the predictor, in case the predicted
+            ! density gives negative reference fields in the transport
+            call self%state_c(igh_d)%copy_field_properties(rho_c_unpredicted)
+            call invoke( setval_X(rho_c_unpredicted, self%state_c(igh_d)) )
             call density_predictor_alg(                                        &
                     self%state_c(igh_d), self%state(igh_u),                    &
                     2.0_r_def*gamma*(gamma3 - 1.0_r_def), model_clock          &
@@ -1626,7 +1632,8 @@ contains
                   con_tracer_last_outer, con_tracer_last_outer_dag,            &
                   bdf_flux_other=dry_flux_other,                               &
                   stage_tracers=stage_tracers,                                 &
-                  stage_tracers_in=stage_tracers_bdf                           &
+                  stage_tracers_in=stage_tracers_bdf,                          &
+                  rho_d_unpredicted=rho_c_unpredicted                          &
           )
         end if
 

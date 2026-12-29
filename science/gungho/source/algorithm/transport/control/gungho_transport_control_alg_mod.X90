@@ -9,7 +9,7 @@ module gungho_transport_control_alg_mod
 
   use config_mod,                        only: config_type
   use constants_mod,                     only: i_def, r_def, l_def, r_tran,    &
-                                               PRECISION_R_TRAN
+                                               PRECISION_R_TRAN, EPS_R_TRAN
   use dycore_constants_mod,              only: stepper_siqn, stepper_tr,       &
                                                stepper_bdf2
   use extrusion_mod,                     only: SHIFTED
@@ -163,6 +163,11 @@ contains
   !!                                without the predictor factor
   !> @param[in]     rho_d_n_start   (Optional) dry density at start of timestep,
   !!                                for use with TR-BDF2 timestepper
+  !> @param[in]     rho_d_unpredicted
+  !!                                (Optional) dry density to be transported,
+  !!                                without the density predictor applied. If
+  !!                                the reference fields of the predicted density
+  !!                                are negative, this is transported instead
   !> @param[in]     total_dry_flux  (Optional) the mass flux used to transport
   !!                                the dry density
   !> @param[in,out] adv_tracer_all_outer
@@ -220,7 +225,8 @@ contains
                                           con_tracer_last_outer_after_slow,    &
                                           dry_flux_out, bdf_flux_other,        &
                                           skip_moisture, skip_theta,           &
-                                          stage_tracers, stage_tracers_in      &
+                                          stage_tracers, stage_tracers_in,     &
+                                          rho_d_unpredicted                    &
                                           )
 
     use derived_config_mod,              only: bundle_size
@@ -235,6 +241,7 @@ contains
     use intermesh_mappings_alg_mod,      only: map_w2_intermesh,               &
                                                map_rho_intermesh
     use io_config_mod,                   only: write_conservation_diag
+    use sci_field_minmax_alg_mod,        only: get_field_minmax
     use model_clock_mod,                 only: model_clock_type
     use moisture_conservation_alg_mod,   only: moisture_conservation_alg
     use moist_mr_transport_alg_mod,      only: moist_mr_transport_alg
@@ -266,6 +273,7 @@ contains
     type(field_type),            intent(in),    optional :: wind_prev
     type(field_type),    target, intent(in),    optional :: rho_d_n
     type(field_type),            intent(in),    optional :: rho_d_n_start
+    type(field_type),            intent(in),    optional :: rho_d_unpredicted
     type(r_tran_field_type),     intent(in),    optional :: total_dry_flux
     type(field_collection_type), intent(inout), optional :: adv_tracer_all_outer
     type(field_collection_type), intent(in),    optional :: adv_tracer_all_outer_after_slow
@@ -292,6 +300,9 @@ contains
     logical(kind=l_def)                    :: transport_theta
     logical(kind=l_def)                    :: moisture_active
     logical(kind=l_def)                    :: use_bdf_controller
+    integer(kind=i_def)                    :: ref_mesh_id
+    real(kind=r_tran)                      :: final_ref_min
+    real(kind=r_tran)                      :: final_ref_max
 
     ! Temporary fields or pointers
     type(field_type)                       :: fields_np1(bundle_size)
@@ -302,6 +313,8 @@ contains
     type(r_tran_field_type)                :: tr_and_bdf2_flux
     type(r_tran_field_type),       target  :: bdf_flux
     type(r_tran_field_type)                :: density_flux
+    type(r_tran_field_type)                :: check_flux
+    type(r_tran_field_type),       pointer :: final_ref_mass
     type(field_type),              pointer :: rho_d_n_ptr
     type(field_type),              target  :: rho_d_n_trgt
     type(field_type),              pointer :: rho_d_latest_ptr
@@ -409,6 +422,71 @@ contains
     )
     call invoke( X_minus_Y( advection_inc(igh_d), fields_np1(igh_d),           &
                             advected_fields(igh_d) ) )
+
+    ! The density predictor can lead to a negative final reference density
+    ! (the density at the end of the transport), even though the transported
+    ! predicted density is positive. The final reference density is not
+    ! checked by the controller. If it is negative, reset the controller and
+    ! transport the density without the predictor
+    if (present(rho_d_unpredicted)) then
+      if (config%transport%use_density_predictor()) then
+        flux_precomputations => transport_controller%get_flux_precomputations()
+        if (combine_bdf_flux) then
+          ! The reference density for moisture is that of rho_d_n_ptr, moved
+          ! by the combined flux
+          flux_this_outer => flux_precomputations%get_total_ref_flux()
+          call check_flux%initialise(flux_this_outer%get_function_space())
+          call invoke(                                                         &
+              X_plus_Y(check_flux, flux_this_outer, bdf_flux_other)            &
+          )
+          call moisture_controller%initialise(                                 &
+                  config, model_clock, stepper,                                &
+                  rho_d_n_ptr, wind_for_adv, wind_np1, outer,                  &
+                  cheap_update_step                                            &
+          )
+          call moisture_controller%initialise_flux_precomputations(check_flux)
+          flux_precomputations =>                                              &
+              moisture_controller%get_flux_precomputations()
+        end if
+
+        ref_mesh_id = wind_for_adv%get_mesh_id()
+        final_ref_mass => flux_precomputations%get_ref_mass(                   &
+            ref_mesh_id, flux_precomputations%get_num_steps() + 1,             &
+            negative_check_flag=.false.                                        &
+        )
+        call get_field_minmax(final_ref_mass, final_ref_min, final_ref_max)
+        if (combine_bdf_flux) call moisture_controller%finalise()
+
+        if (final_ref_min < EPS_R_TRAN) then
+          call log_event(                                                      &
+              'Final reference density is negative with the density ' //       &
+              'predictor, so transporting density without the predictor',      &
+              LOG_LEVEL_WARNING                                                &
+          )
+          call transport_controller%finalise()
+          if (combine_bdf_flux) then
+            ! The reference is the density being transported
+            call transport_controller%initialise(                              &
+                    config, model_clock, stepper,                              &
+                    rho_d_unpredicted, wind_for_adv, wind_np1, outer,          &
+                    cheap_update_step                                          &
+            )
+          else
+            call transport_controller%initialise(                              &
+                    config, model_clock, stepper,                              &
+                    rho_d_latest_ptr, wind_for_adv, wind_np1, outer,           &
+                    cheap_update_step                                          &
+            )
+          end if
+          call transport_field(                                                &
+                  fields_np1(igh_d), rho_d_unpredicted,                        &
+                  transport_controller, transport_metadata                     &
+          )
+          call invoke( X_minus_Y( advection_inc(igh_d), fields_np1(igh_d),     &
+                                  rho_d_unpredicted ) )
+        end if
+      end if
+    end if
 
     ! Increment the whole time step's dry flux, which is to be used in the
     ! transport of tracers in the final outer step, if using the cheap update
