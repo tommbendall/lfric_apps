@@ -198,7 +198,8 @@ contains
   !> @param[in]     mesh                   Current mesh
   !> @param[in]     twod_mesh              2d mesh
   !> @param[in]     staged_dt              Optional, if present the microphysics,
-  !!                                       radiation and their PC2 responses are
+  !!                                       radiation, their PC2 responses and
+  !!                                       the spectral and orographic drag are
   !!                                       for this length of time, not dt
   !> @param[in,out] diag_sum               Optional, sums of the diagnostics over
   !!                                       the calls of physics in a timestep.
@@ -388,7 +389,7 @@ contains
 #endif
     integer(tik)                    :: id
 
-    ! Time covered by the microphysics, radiation and PC2 responses
+    ! Time covered by the microphysics, radiation, PC2 responses and drag
     dt_phys = dt
     if ( present(staged_dt) ) dt_phys = staged_dt
     ! The staged radiation increment replaces the one that radiation writes
@@ -860,6 +861,10 @@ contains
     !--------------------------------------------------------------------
     ! UM spectral gravity wave drag scheme
     !--------------------------------------------------------------------
+    ! The UM drag schemes use the UM timestep, not the dt argument
+    if ( present(staged_dt) ) then
+      call set_um_timestep(staged_dt, recalc_mphys_constants=.false.)
+    end if
     if (spectral_gwd == spectral_gwd_um .and. &
         spectral_gwd_placement == spectral_gwd_placement_slow) then
       call dtheta%copy_field_properties(dtheta_spectral_gwd)
@@ -870,7 +875,9 @@ contains
                             derived_fields,      &
                             microphysics_fields, &
                             convection_fields,   &
-                            theta, u)
+                            theta, u,            &
+                            diag_sum=diag_sum,   &
+                            diag_weight=dt_phys/dt)
       spectral_gwd_done = .true. ! Collect this increment later on
     end if
 
@@ -887,8 +894,13 @@ contains
                                derived_fields,         &
                                orography_fields,       &
                                theta, u,               &
-                               mr_n)
+                               mr_n,                   &
+                               diag_sum=diag_sum,      &
+                               diag_weight=dt_phys/dt)
       orographic_drag_done = .true. ! Collect this increment later on
+    end if
+    if ( present(staged_dt) ) then
+      call set_um_timestep(dt, recalc_mphys_constants=.false.)
     end if
 
     ! Call methane oxidation code

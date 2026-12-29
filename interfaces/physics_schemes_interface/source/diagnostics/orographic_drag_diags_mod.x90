@@ -7,9 +7,11 @@
 
 module orographic_drag_diags_mod
 
-  use constants_mod,       only: l_def
-  use field_mod,           only: field_type
-  use timing_mod,          only: start_timing, stop_timing, tik, LPROF
+  use constants_mod,        only: l_def, r_def
+  use diag_sum_alg_mod,     only: diag_sum_add
+  use field_collection_mod, only: field_collection_type
+  use field_mod,            only: field_type
+  use timing_mod,           only: start_timing, stop_timing, tik, LPROF
 
   use initialise_diagnostics_mod, only : init_diag => init_diagnostic_field
 
@@ -29,6 +31,7 @@ module orographic_drag_diags_mod
 
   public :: initialise_diags_for_orographic_drag
   public :: output_diags_for_orographic_drag
+  public :: sum_diags_for_orographic_drag
 
 contains
 
@@ -104,4 +107,90 @@ contains
     if ( LPROF ) call stop_timing( id, 'diags.orog_gwd' )
 
   end subroutine output_diags_for_orographic_drag
+
+  !> @brief Add the diagnostics from orographic_drag_alg to their sums over the
+  !!        calls of the scheme in a timestep, instead of writing them
+  !> @param[in,out] diag_sum                Sums of the diagnostics
+  !> @param[in]     du_orographic_drag      Increment to zonal wind
+  !> @param[in]     dv_orographic_drag      Increment to meridional wind
+  !> @param[in]     dtemp_orographic_drag   Increment to temperature
+  !> @param[in]     dtheta_orographic_drag  Increment to potential temperature
+  !> @param[in]     du_orog_blk             Zonal wind increment from blocking
+  !> @param[in]     dv_orog_blk             Meridional wind inc. from blocking
+  !> @param[in]     dtemp_orog_blk          Temperature increment from blocking
+  !> @param[in]     du_orog_gwd             Zonal wind increment from GWD
+  !> @param[in]     dv_orog_gwd             Meridional wind increment from GWD
+  !> @param[in]     dtemp_orog_gwd          Temperature increment from GWD
+  !> @param[in]     taux_orog_blk           Zonal stress from blocking
+  !> @param[in]     tauy_orog_blk           Meridional stress from blocking
+  !> @param[in]     taux_orog_gwd           Zonal stress from GWD
+  !> @param[in]     tauy_orog_gwd           Meridional stress from GWD
+  !> @param[in]     weight                  Fraction of timestep of this call
+  subroutine sum_diags_for_orographic_drag(                                    &
+                   diag_sum, du_orographic_drag, dv_orographic_drag,           &
+                   dtemp_orographic_drag, dtheta_orographic_drag,              &
+                   du_orog_blk, dv_orog_blk, dtemp_orog_blk,                   &
+                   du_orog_gwd, dv_orog_gwd, dtemp_orog_gwd,                   &
+                   taux_orog_blk, tauy_orog_blk, taux_orog_gwd, tauy_orog_gwd, &
+                   weight)
+
+    implicit none
+
+    type( field_collection_type ), intent(inout) :: diag_sum
+    type( field_type ),            intent(in)    :: du_orographic_drag
+    type( field_type ),            intent(in)    :: dv_orographic_drag
+    type( field_type ),            intent(in)    :: dtemp_orographic_drag
+    type( field_type ),            intent(in)    :: dtheta_orographic_drag
+    type( field_type ),            intent(in)    :: du_orog_blk
+    type( field_type ),            intent(in)    :: dv_orog_blk
+    type( field_type ),            intent(in)    :: dtemp_orog_blk
+    type( field_type ),            intent(in)    :: du_orog_gwd
+    type( field_type ),            intent(in)    :: dv_orog_gwd
+    type( field_type ),            intent(in)    :: dtemp_orog_gwd
+    type( field_type ),            intent(in)    :: taux_orog_blk
+    type( field_type ),            intent(in)    :: tauy_orog_blk
+    type( field_type ),            intent(in)    :: taux_orog_gwd
+    type( field_type ),            intent(in)    :: tauy_orog_gwd
+    real( r_def ),                 intent(in)    :: weight
+
+    ! Increments are summed, and the stresses are weighted by the fraction of
+    ! the timestep
+    call diag_sum_add(                                                         &
+        diag_sum, 'orographic_drag__du_orographic_drag', du_orographic_drag    &
+    )
+    call diag_sum_add(                                                         &
+        diag_sum, 'orographic_drag__dv_orographic_drag', dv_orographic_drag    &
+    )
+    call diag_sum_add(                                                         &
+        diag_sum, 'orographic_drag__dtemp_orographic_drag',                    &
+        dtemp_orographic_drag                                                  &
+    )
+    call diag_sum_add(                                                         &
+        diag_sum, 'orographic_drag__dtheta_orographic_drag',                   &
+        dtheta_orographic_drag                                                 &
+    )
+    call diag_sum_add(diag_sum, 'orographic_drag__du_orog_blk', du_orog_blk)
+    call diag_sum_add(diag_sum, 'orographic_drag__dv_orog_blk', dv_orog_blk)
+    call diag_sum_add(                                                         &
+        diag_sum, 'orographic_drag__dtemp_orog_blk', dtemp_orog_blk            &
+    )
+    call diag_sum_add(diag_sum, 'orographic_drag__du_orog_gwd', du_orog_gwd)
+    call diag_sum_add(diag_sum, 'orographic_drag__dv_orog_gwd', dv_orog_gwd)
+    call diag_sum_add(                                                         &
+        diag_sum, 'orographic_drag__dtemp_orog_gwd', dtemp_orog_gwd            &
+    )
+    if (taux_orog_blk_flag) call diag_sum_add(                                 &
+        diag_sum, 'orographic_drag__taux_orog_blk', taux_orog_blk, weight      &
+    )
+    if (tauy_orog_blk_flag) call diag_sum_add(                                 &
+        diag_sum, 'orographic_drag__tauy_orog_blk', tauy_orog_blk, weight      &
+    )
+    if (taux_orog_gwd_flag) call diag_sum_add(                                 &
+        diag_sum, 'orographic_drag__taux_orog_gwd', taux_orog_gwd, weight      &
+    )
+    if (tauy_orog_gwd_flag) call diag_sum_add(                                 &
+        diag_sum, 'orographic_drag__tauy_orog_gwd', tauy_orog_gwd, weight      &
+    )
+
+  end subroutine sum_diags_for_orographic_drag
 end module orographic_drag_diags_mod

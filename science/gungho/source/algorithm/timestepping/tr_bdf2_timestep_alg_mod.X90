@@ -736,6 +736,9 @@ contains
     type(r_tran_field_type)         :: dry_flux_tr, dry_flux_n, dry_flux_other
     real(kind=r_tran)               :: one_minus_gamma3_rtran
     type(field_type)                :: rho_star
+    ! Moist factors and wind increment of the physics of the BDF stage
+    type(field_type)                :: moist_dyn_bdf(num_moist_factors)
+    type(field_type)                :: du_bdf_physics
 
     type(field_type)              :: dcfl_tot, dcff_tot, dbcf_tot
     type(field_type)              :: dcfl_adv, dcff_adv, dbcf_adv
@@ -1413,15 +1416,33 @@ contains
       )
     end if
 
+    if (do_moist_correction) then
+      ! The moisture after the TR-stage transport is consistent with the
+      ! density state_dag + rhs_adv. With the density predictor, this is not
+      ! state_aft_adv, which is the transported predicted density
+      call invoke(                                                             &
+          X_plus_Y(rho_star, self%state_dag(igh_d), self%rhs_adv(igh_d))       &
+      )
+      call solver_moist_correction_alg(                                        &
+          self%config, mr, self%state_bdf(igh_d), rho_star, dry_flux_solver    &
+      )
+    end if
+
     ! Physics that was also called at the start of the TR stage, but now on the
-    ! state at the end of the TR stage and for the length of the BDF stage. Its
-    ! increments are added to the BDF state and to the moisture, which is
-    ! corrected for the change of density afterwards
+    ! state at the start of the BDF stage and for the length of the BDF stage.
+    ! The potential temperature, density and moisture of this state are those
+    ! that the BDF stage transports, and its Exner pressure is diagnosed from
+    ! them. The wind is that of the end of the TR stage. The increments are
+    ! added to the BDF state, and the moisture is changed directly
     if (tr_bdf2_bdf_physics) then
+      call clone_bundle(moist_dyn, moist_dyn_bdf, num_moist_factors)
+      call moist_dyn_factors_alg(moist_dyn_bdf, mr)
+      call derive_exner_from_eos(self%state_bdf, moist_dyn_bdf(gas_law))
+      call du_bdf_physics%initialise(u%get_function_space())
       call bdf2_physics(                                                       &
-          self%config, self%dtheta, mr,                                        &
-          self%state_m(igh_t), self%state_m(igh_u),                            &
-          self%state_m(igh_d), self%state_m(igh_p), moist_dyn,                 &
+          self%config, self%dtheta, du_bdf_physics, mr,                        &
+          self%state_bdf(igh_t), self%state_m(igh_u),                          &
+          self%state_bdf(igh_d), self%state_bdf(igh_p), moist_dyn,             &
           self%mr_n, self%state_n(igh_t), derived_fields, radiation_fields,    &
           microphysics_fields, orography_fields, turbulence_fields,            &
           convection_fields, cloud_fields, surface_fields, aerosol_fields,     &
@@ -1433,19 +1454,8 @@ contains
 #endif
       call invoke(                                                             &
           name="update_state_bdf_from_bdf_physics",                            &
-          inc_X_plus_Y(self%state_bdf(igh_t), self%dtheta)                     &
-      )
-    end if
-
-    if (do_moist_correction) then
-      ! The moisture after the TR-stage transport is consistent with the
-      ! density state_dag + rhs_adv. With the density predictor, this is not
-      ! state_aft_adv, which is the transported predicted density
-      call invoke(                                                             &
-          X_plus_Y(rho_star, self%state_dag(igh_d), self%rhs_adv(igh_d))       &
-      )
-      call solver_moist_correction_alg(                                        &
-          self%config, mr, self%state_bdf(igh_d), rho_star, dry_flux_solver    &
+          inc_X_plus_Y(self%state_bdf(igh_t), self%dtheta),                    &
+          inc_X_plus_Y(self%state_bdf(igh_u), du_bdf_physics)                  &
       )
     end if
 
@@ -1577,6 +1587,13 @@ contains
               inc_X_plus_bY(self%state_c(igh_d), gamma3, self%state_m(igh_d)), &
               inc_X_plus_bY(self%state_c(igh_u), gamma3, self%state_m(igh_u))  &
           )
+          ! The wind increment of the BDF physics is in state_bdf, so must be
+          ! transported with the rest of the wind of the BDF stage
+          if (tr_bdf2_bdf_physics) then
+            call invoke(                                                       &
+                inc_X_plus_Y(self%state_c(igh_u), du_bdf_physics)              &
+            )
+          end if
           ! The density of state_c includes the divergence term of the first
           ! transport, -(1-gamma3)*2*gamma*dt*rho*div(u^{n+1}), which would
           ! otherwise be moved by the second transport. The predictor removes

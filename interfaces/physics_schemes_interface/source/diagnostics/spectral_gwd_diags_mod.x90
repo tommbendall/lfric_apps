@@ -7,9 +7,11 @@
 
 module spectral_gwd_diags_mod
 
-  use constants_mod,       only: l_def
-  use field_mod,           only: field_type
-  use timing_mod,          only: start_timing, stop_timing, tik, LPROF
+  use constants_mod,        only: l_def, r_def
+  use diag_sum_alg_mod,     only: diag_sum_add
+  use field_collection_mod, only: field_collection_type
+  use field_mod,            only: field_type
+  use timing_mod,           only: start_timing, stop_timing, tik, LPROF
 
   use initialise_diagnostics_mod, only : init_diag => init_diagnostic_field
 
@@ -27,6 +29,7 @@ module spectral_gwd_diags_mod
 
   public :: initialise_diags_for_spectral_gwd
   public :: output_diags_for_spectral_gwd
+  public :: sum_diags_for_spectral_gwd
 
 contains
 
@@ -93,4 +96,68 @@ contains
     if ( LPROF ) call stop_timing( id, 'diags.spectral_gwd' )
 
   end subroutine output_diags_for_spectral_gwd
+
+  !> @brief Add the diagnostics from spectral_gwd_alg to their sums over the
+  !!        calls of the scheme in a timestep, instead of writing them
+  !> @param[in,out] diag_sum                Sums of the diagnostics
+  !> @param[in]     du_spectral_gwd         Increment to zonal wind
+  !> @param[in]     dv_spectral_gwd         Increment to meridional wind
+  !> @param[in]     dtemp_spectral_gwd      Increment to temperature
+  !> @param[in]     dtheta_spectral_gwd     Increment to potential temperature
+  !> @param[in]     tau_east_spectral_gwd   Eastward stress
+  !> @param[in]     tau_south_spectral_gwd  Southward stress
+  !> @param[in]     tau_west_spectral_gwd   Westward stress
+  !> @param[in]     tau_north_spectral_gwd  Northward stress
+  !> @param[in]     weight                  Fraction of timestep of this call
+  subroutine sum_diags_for_spectral_gwd(                                       &
+                   diag_sum, du_spectral_gwd, dv_spectral_gwd,                 &
+                   dtemp_spectral_gwd, dtheta_spectral_gwd,                    &
+                   tau_east_spectral_gwd, tau_south_spectral_gwd,              &
+                   tau_west_spectral_gwd, tau_north_spectral_gwd, weight)
+
+    implicit none
+
+    type( field_collection_type ), intent(inout) :: diag_sum
+    type( field_type ),            intent(in)    :: du_spectral_gwd
+    type( field_type ),            intent(in)    :: dv_spectral_gwd
+    type( field_type ),            intent(in)    :: dtemp_spectral_gwd
+    type( field_type ),            intent(in)    :: dtheta_spectral_gwd
+    type( field_type ),            intent(in)    :: tau_east_spectral_gwd
+    type( field_type ),            intent(in)    :: tau_south_spectral_gwd
+    type( field_type ),            intent(in)    :: tau_west_spectral_gwd
+    type( field_type ),            intent(in)    :: tau_north_spectral_gwd
+    real( r_def ),                 intent(in)    :: weight
+
+    ! Increments are summed, and the stresses are weighted by the fraction of
+    ! the timestep
+    call diag_sum_add(                                                         &
+        diag_sum, 'spectral_gwd__du_spectral_gwd', du_spectral_gwd             &
+    )
+    call diag_sum_add(                                                         &
+        diag_sum, 'spectral_gwd__dv_spectral_gwd', dv_spectral_gwd             &
+    )
+    call diag_sum_add(                                                         &
+        diag_sum, 'spectral_gwd__dtemp_spectral_gwd', dtemp_spectral_gwd       &
+    )
+    call diag_sum_add(                                                         &
+        diag_sum, 'spectral_gwd__dtheta_spectral_gwd', dtheta_spectral_gwd     &
+    )
+    if (tau_east_spectral_gwd_flag) call diag_sum_add(                         &
+        diag_sum, 'spectral_gwd__tau_east_spectral_gwd',                       &
+        tau_east_spectral_gwd, weight                                          &
+    )
+    if (tau_south_spectral_gwd_flag) call diag_sum_add(                        &
+        diag_sum, 'spectral_gwd__tau_south_spectral_gwd',                      &
+        tau_south_spectral_gwd, weight                                         &
+    )
+    if (tau_west_spectral_gwd_flag) call diag_sum_add(                         &
+        diag_sum, 'spectral_gwd__tau_west_spectral_gwd',                       &
+        tau_west_spectral_gwd, weight                                          &
+    )
+    if (tau_north_spectral_gwd_flag) call diag_sum_add(                        &
+        diag_sum, 'spectral_gwd__tau_north_spectral_gwd',                      &
+        tau_north_spectral_gwd, weight                                         &
+    )
+
+  end subroutine sum_diags_for_spectral_gwd
 end module spectral_gwd_diags_mod

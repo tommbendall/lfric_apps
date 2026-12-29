@@ -28,17 +28,26 @@ module bdf2_physics_alg_mod
                                        set_bundle_scalar
   use dycore_constants_mod,      only: gamma
   use cloud_config_mod,          only: scheme, scheme_pc2, cld_fsd_hill
+  use physics_config_mod,        only: orographic_drag_placement,              &
+                                       orographic_drag_placement_slow,         &
+                                       spectral_gwd_placement,                 &
+                                       spectral_gwd_placement_slow
   use section_choice_config_mod, only: cloud, cloud_um,                        &
-                                       radiation, radiation_socrates
+                                       orographic_drag, orographic_drag_um,    &
+                                       radiation, radiation_socrates,          &
+                                       spectral_gwd, spectral_gwd_um
 #ifdef UM_PHYSICS
   use cld_alg_mod,               only: cld_alg
   use diag_sum_alg_mod,          only: diag_sum_add
   use fsd_condensate_alg_mod,    only: fsd_condensate_alg
   use illuminate_alg_mod,        only: illuminate_window_alg
+  use map_drag_incs_alg_mod,     only: map_drag_incs_alg
   use mphys_alg_mod,             only: mphys_alg
+  use orographic_drag_alg_mod,   only: orographic_drag_alg
   use pc2_checks_alg_mod,        only: pc2_checks_alg
   use pc2_rad_response_alg_mod,  only: pc2_rad_response_alg
   use radiation_update_alg_mod,  only: radiation_update_alg
+  use spectral_gwd_alg_mod,      only: spectral_gwd_alg
   use um_clock_init_mod,         only: set_um_timestep
   use um_sizes_init_mod,         only: um_sizes_init
 #endif
@@ -51,20 +60,22 @@ module bdf2_physics_alg_mod
 
 contains
 
-  !> @details Calls the microphysics, the radiation update and the PC2 cloud
-  !!          responses on the state at the start of the BDF stage, over the
-  !!          length of the BDF stage. The state is changed in the fields that
-  !!          are transported next, and the increment to theta is returned,
-  !!          for the caller to add to the potential temperature of the BDF
-  !!          state. The physics fields from the physics of the TR stage are
-  !!          combined with these ones, so that they cover the whole timestep.
+  !> @details Calls the microphysics, the spectral and orographic drag, the
+  !!          radiation update and the PC2 cloud responses on the state at the
+  !!          start of the BDF stage, over the length of the BDF stage. The
+  !!          state is changed in the fields that are transported next, and the
+  !!          increments to theta and the wind are returned, for the caller to
+  !!          add to the BDF state. The physics fields from the physics of the
+  !!          TR stage are combined with these ones, so that they cover the
+  !!          whole timestep.
   !!          The derived fields are set from the BDF state while the physics
   !!          is called, and restored afterwards.
   !> @param[in]     config                Application namelist configuration
   !> @param[in,out] dtheta                Potential temperature increment
+  !> @param[in,out] du                    Wind increment
   !> @param[in,out] mr                    Mixing ratios
   !> @param[in]     theta                 Potential temperature of BDF state
-  !> @param[in]     u                     Wind of BDF state
+  !> @param[in]     u                     Wind at the end of the TR stage
   !> @param[in]     rho                   Dry density of BDF state
   !> @param[in]     exner                 Exner pressure of BDF state
   !> @param[in]     moist_dyn             Moist dynamics factors
@@ -85,7 +96,7 @@ contains
   !!                                      BDF stages, which the BDF stage adds to
   !!                                      and the microphysics writes
   subroutine bdf2_physics(                                                     &
-      config, dtheta, mr, theta, u, rho, exner, moist_dyn, mr_n, theta_n,      &
+      config, dtheta, du, mr, theta, u, rho, exner, moist_dyn, mr_n, theta_n,  &
       derived_fields, radiation_fields, microphysics_fields,                   &
       orography_fields, turbulence_fields, convection_fields, cloud_fields,    &
       surface_fields, aerosol_fields, clock, dt, diag_sum                      &
@@ -95,6 +106,7 @@ contains
 
     type(config_type),           intent(in)    :: config
     type(field_type),            intent(inout) :: dtheta
+    type(field_type),            intent(inout) :: du
     type(field_type),            intent(inout) :: mr(nummr)
     type(field_type),            intent(in)    :: theta
     type(field_type),            intent(in)    :: u
@@ -159,9 +171,15 @@ contains
     type(field_type) :: dmci_pc2_checks, dms_pc2_checks
     type(field_type) :: dcfl_pc2_checks, dcff_pc2_checks, dbcf_pc2_checks
 
+    ! Drag increments
+    type(field_type) :: du_spectral_gwd, dv_spectral_gwd, dtheta_spectral_gwd
+    type(field_type) :: du_orographic_drag, dv_orographic_drag
+    type(field_type) :: dtheta_orographic_drag, dw_drag_inc
+
     integer(kind=i_def) :: ncells
     integer(kind=i_def) :: i_mr
     logical(kind=l_def) :: use_pc2, use_radiation
+    logical(kind=l_def) :: use_spectral_gwd, use_orographic_drag
     real(kind=r_def)    :: weight_tr, weight_bdf, dt_tr, dt_bdf
 
     weight_tr = 2.0_r_def*gamma
@@ -171,13 +189,24 @@ contains
 
     use_pc2 = (cloud == cloud_um .and. scheme == scheme_pc2)
     use_radiation = (radiation == radiation_socrates)
+    ! The drag schemes are only called here if they are in the slow physics,
+    ! which then covers the TR stage only
+    use_spectral_gwd = (                                                       &
+        spectral_gwd == spectral_gwd_um                                        &
+        .and. spectral_gwd_placement == spectral_gwd_placement_slow            &
+    )
+    use_orographic_drag = (                                                    &
+        orographic_drag == orographic_drag_um                                  &
+        .and. orographic_drag_placement == orographic_drag_placement_slow      &
+    )
 
     mesh => theta%get_mesh()
 
     call theta%copy_field_properties(theta_work)
     call invoke(                                                               &
         setval_X(theta_work, theta),                                           &
-        setval_c(dtheta, 0.0_r_def)                                            &
+        setval_c(dtheta, 0.0_r_def),                                           &
+        setval_c(du, 0.0_r_def)                                                &
     )
 
     ! ------------------------------------------------------------------------
@@ -319,6 +348,52 @@ contains
     call um_sizes_init(1_i_def)
     call f_arr%field_final()
 
+    ! ------------------------------------------------------------------------
+    ! Spectral and orographic drag, after the microphysics so that the
+    ! spectral drag uses the precipitation of the BDF stage
+    ! ------------------------------------------------------------------------
+    call set_um_timestep(dt_bdf, recalc_mphys_constants=.false.)
+    if (use_spectral_gwd) then
+      call theta%copy_field_properties(dtheta_spectral_gwd)
+      call spectral_gwd_alg(                                                   &
+          config, du_spectral_gwd, dv_spectral_gwd, dtheta_spectral_gwd,       &
+          derived_fields, microphysics_fields, convection_fields,              &
+          theta_work, u, diag_sum=diag_sum, diag_weight=weight_bdf             &
+      )
+    end if
+    if (use_orographic_drag) then
+      call theta%copy_field_properties(dtheta_orographic_drag)
+      call orographic_drag_alg(                                                &
+          config, du_orographic_drag, dv_orographic_drag,                      &
+          dtheta_orographic_drag, derived_fields, orography_fields,            &
+          theta_work, u, mr, diag_sum=diag_sum, diag_weight=weight_bdf         &
+      )
+    end if
+    call set_um_timestep(dt, recalc_mphys_constants=.false.)
+
+    ! Map the drag increments to the wind space
+    if (use_spectral_gwd .or. use_orographic_drag) then
+      call theta%copy_field_properties(dw_drag_inc)
+      call invoke( setval_c(dw_drag_inc, 0.0_r_def) )
+      if (use_spectral_gwd .and. use_orographic_drag) then
+        call invoke(                                                           &
+            inc_X_plus_Y(du_spectral_gwd, du_orographic_drag),                 &
+            inc_X_plus_Y(dv_spectral_gwd, dv_orographic_drag)                  &
+        )
+        call map_drag_incs_alg(                                                &
+            config, du_spectral_gwd, dv_spectral_gwd, dw_drag_inc, u, du       &
+        )
+      else if (use_spectral_gwd) then
+        call map_drag_incs_alg(                                                &
+            config, du_spectral_gwd, dv_spectral_gwd, dw_drag_inc, u, du       &
+        )
+      else
+        call map_drag_incs_alg(                                                &
+            config, du_orographic_drag, dv_orographic_drag, dw_drag_inc, u, du &
+        )
+      end if
+    end if
+
     ! Combine the fields with those of the TR stage, for the whole timestep
     call invoke(                                                               &
         inc_X_plus_Y(dmv_mphys, dmv_mphys_tr),                                 &
@@ -366,6 +441,12 @@ contains
     ! ------------------------------------------------------------------------
     call invoke( inc_X_plus_Y(dtheta, dtheta_mphys_bdf) )
     call add_bundle(dmr_mphys, mr, mr, nummr)
+    if (use_spectral_gwd) then
+      call invoke( inc_X_plus_Y(dtheta, dtheta_spectral_gwd) )
+    end if
+    if (use_orographic_drag) then
+      call invoke( inc_X_plus_Y(dtheta, dtheta_orographic_drag) )
+    end if
 
     call cloud_fields%get_field('liquid_fraction', liquid_fraction)
     call cloud_fields%get_field('frozen_fraction', frozen_fraction)
