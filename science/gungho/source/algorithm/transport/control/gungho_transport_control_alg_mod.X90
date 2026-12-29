@@ -23,6 +23,7 @@ module gungho_transport_control_alg_mod
                                                log_scratch_space,              &
                                                LOG_LEVEL_DEBUG,                &
                                                LOG_LEVEL_ERROR,                &
+                                               LOG_LEVEL_WARNING,              &
                                                LOG_LEVEL_ALWAYS
   use mesh_collection_mod,               only: mesh_collection
   use mesh_mod,                          only: mesh_type

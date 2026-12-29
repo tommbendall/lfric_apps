@@ -1584,11 +1584,11 @@ contains
           ! otherwise be moved by the second transport. The predictor removes
           ! it before the second transport, so that the transport increment
           ! puts it back at the arrival point
+          ! Keep the density without the predictor, in case the predicted
+          ! density gives negative reference fields in the transport
+          call self%state_c(igh_d)%copy_field_properties(rho_c_unpredicted)
+          call invoke( setval_X(rho_c_unpredicted, self%state_c(igh_d)) )
           if (bdf_density_predictor) then
-            ! Keep the density without the predictor, in case the predicted
-            ! density gives negative reference fields in the transport
-            call self%state_c(igh_d)%copy_field_properties(rho_c_unpredicted)
-            call invoke( setval_X(rho_c_unpredicted, self%state_c(igh_d)) )
             call density_predictor_alg(                                        &
                     self%state_c(igh_d), self%state(igh_u),                    &
                     2.0_r_def*gamma*(gamma3 - 1.0_r_def), model_clock          &
